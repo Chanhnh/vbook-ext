@@ -20,10 +20,12 @@ function absUrl(url) {
     return BASE_URL + url;
 }
 
-// The CDN stores covers AES-encrypted, so the app cannot decode them. Returning
-// those URLs only makes it download files that fail; drop them and let the app
-// draw its own placeholder.
-let ENCRYPTED_COVER_HOSTS = ["pic.drleao.cn", "new.drleao.cn", "new2.drleao.cn", "image.drleao.cn", "pic.aluxvl.cn"];
+// The image CDN serves AES-encrypted bytes; cover.js decrypts them on device.
+// The site's own "no cover" graphic is replaced by the app's placeholder.
+let ENCRYPTED_COVER_HOSTS = [
+    "pic.qnlycc.cn", "new.qnlycc.cn", "image.qnlycc.cn", "new2.qnlycc.cn", "pic.aluxvl.cn",
+    "pic.drleao.cn", "new.drleao.cn", "new2.drleao.cn", "image.drleao.cn"
+];
 
 function imgUrl(url) {
     url = absUrl(url);
@@ -31,12 +33,12 @@ function imgUrl(url) {
     if (url.indexOf("data:") === 0) return url;
     // CDN paths carry a short-lived auth_key that the origin does not require.
     url = url.replace(/\?.*$/, "");
-    let host = url.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
-    for (let i = 0; i < ENCRYPTED_COVER_HOSTS.length; i++) {
-        if (host === ENCRYPTED_COVER_HOSTS[i]) return "";
-    }
     // The site's own "no cover" graphic is replaced by the app's placeholder.
     if (url.indexOf("/static/web/images/cover-placeholder") !== -1) return "";
+    let host = url.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
+    for (let i = 0; i < ENCRYPTED_COVER_HOSTS.length; i++) {
+        if (host === ENCRYPTED_COVER_HOSTS[i]) return url + "#script=cover.js";
+    }
     return url;
 }
 

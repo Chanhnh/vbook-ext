@@ -6,7 +6,10 @@ try {
 } catch (e) {
 }
 
-var API_BASE = BASE_URL + "/api/v1";
+// The site's SPA and its JSON API live on different hosts.
+// Keep BASE_URL for user-facing links; use API_BASE only for data calls.
+var API_BASE = "https://mdaiapi.2346dv1m.work/api/v1";
+var DECODE_BASE = "https://gwbe.jw5cqzrc.work/api/resource-pool/m3u8/decode/by/path";
 
 function normalizeUrl(url) {
     return String(url || "").replace(/^(?:https?:\/\/)?(?:[^@\n]+@)?(?:www\.)?([^:\/\n?]+)/img, BASE_URL);
@@ -178,17 +181,58 @@ function absoluteUrl(url) {
     return BASE_URL + (value.charAt(0) === "/" ? "" : "/") + value;
 }
 
+function streamPath(value) {
+    var text = String(value || "").trim();
+
+    // Proxy / decode URLs carry the real media path in their path parameter.
+    if (/\/api\/v1\/m3u8\/proxy(?:[?#]|$)|\/m3u8\/decode\/by\/path(?:[?#]|$)/.test(text)) {
+        var param = text.match(/[?&]path=([^&]*)/);
+        if (param) {
+            try {
+                return decodeURIComponent(param[1]);
+            } catch (e) {
+                return param[1];
+            }
+        }
+    }
+
+    var path = text.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/?#]*/, "").replace(/^\/+/, "");
+    var hash = path.indexOf("#");
+    if (hash !== -1) path = path.slice(0, hash);
+    return path;
+}
+
+function coverUrl(url) {
+    var value = absoluteUrl(url);
+    return value ? value + "#script=cover.js" : "";
+}
+
 function buildStreamUrl(videoUrl) {
     var value = String(videoUrl || "").trim();
     if (!value) return "";
 
-    if (/^https?:\/\//i.test(value)) {
-        var match = value.match(/^https?:\/\/[^\/]+(\/.*)$/i);
-        value = match ? match[1] : value;
-    }
-    value = value.replace(/^\/+/, "");
+    var path = streamPath(value);
+    if (!path) return "";
 
-    return BASE_URL + "/api/v1/m3u8/proxy?path=" + encodeURIComponent(value);
+    if (!/\.m3u8(?:\?|$)/i.test(path)) return value;
+
+    if (/^short-drama-preview\//i.test(path)) {
+        return API_BASE + "/m3u8/proxy?path=" + encodeURIComponent(path);
+    }
+
+    if (/\/m3u8\/decode\/by\/path(?:[?#]|$)/.test(value)) return value;
+
+    var isProxy = /\/api\/v1\/m3u8\/proxy(?:[?#]|$)/.test(value);
+    var hasQuery = /[?&]/.test(value) && !isProxy;
+    var barePath = path.replace(/\?.*$/, "");
+    var isSiteCdn = /^(?:jpd|jpg)\//i.test(barePath);
+
+    // The app decodes bare site-CDN paths; other absolute HLS URLs play directly.
+    if (/^(?:https?:)?\/\//i.test(value) && !isProxy && (!isSiteCdn || hasQuery)) {
+        return value;
+    }
+
+    return DECODE_BASE + "?path=" + encodeURIComponent(path);
 }
 
 function formatCount(value) {
@@ -259,7 +303,7 @@ function toItem(drama) {
 
     return {
         name: cleanTitle(drama.title),
-        cover: absoluteUrl(drama.coverUrl),
+        cover: coverUrl(drama.coverUrl),
         link: BASE_URL + "/media/short-dramas/" + id + "/episodes/1",
         description: "",
         tag: tags.join(" · ")

@@ -53,6 +53,20 @@ function execute() {
         }
     }
 
+    var latest = apiGet("/short-dramas/latest?productId=1&page=1&size=30");
+    var latestItems = mapDramas(latest && latest.items);
+    if (latestItems.length) {
+        sections.push({
+            id: "latest",
+            title: "最新短剧",
+            subtitle: "最近更新",
+            type: "horizontal_list",
+            shape: "book",
+            items: latestItems,
+            more: { type: "list", name: "更多最新", script: "search.js", input: "latest" }
+        });
+    }
+
     var directors = apiGet("/short-dramas/directors?productId=1&sortBy=popular&page=1&size=10");
     if (directors && directors.items && directors.items.length) {
         var directorItems = [];
@@ -66,7 +80,7 @@ function execute() {
 
             directorItems.push({
                 name: directorName,
-                cover: absoluteUrl(director.avatarUrl),
+                cover: coverUrl(director.avatarUrl),
                 description: director.signature || "",
                 tag: tags.join(" · "),
                 action: {

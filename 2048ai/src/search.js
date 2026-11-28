@@ -79,6 +79,12 @@ function execute(query, page) {
         return Response.success(latest.items, latest.next);
     }
 
+    if (query === "latest") {
+        var updated = serverList("/short-dramas/latest?productId=1", page);
+        if (!updated) return Response.error("Không tải được danh sách phim ngắn vừa cập nhật.");
+        return Response.success(updated.items, updated.next);
+    }
+
     if (query === "sort:heat" || !query) {
         var hot = serverList("/short-dramas?productId=1&sortBy=heat", page);
         if (!hot) return Response.error("Không tải được danh sách phim ngắn.");

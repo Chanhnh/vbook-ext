@@ -2,10 +2,10 @@
   "metadata": {
     "name": "2048 AI短剧",
     "author": "Chanhnh",
-    "version": 1,
+    "version": 2,
     "source": "https://2048ai.vip",
     "description": "2048 AI成人短剧，原创AI短剧、真实热门黑料在线观看。",
-    "locale": "zh-CN",
+    "locale": "zh_CN",
     "regexp": "(https?://)?(www\\.)?(2048ai\\.vip|madouai\\.xyz)/(?:media/)?short-dramas/\\d+(?:/episodes/\\d+)?(?:[/?#][^\\s]*)?",
     "type": "video",
     "nsfw": true,

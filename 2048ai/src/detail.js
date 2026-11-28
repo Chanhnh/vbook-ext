@@ -39,7 +39,7 @@ function execute(url) {
 
     return Response.success({
         name: cleanTitle(data.title) || ("短剧 " + id),
-        cover: absoluteUrl(data.coverUrl),
+        cover: coverUrl(data.coverUrl),
         description: data.description || "",
         detail: lines.join("<br>"),
         url: BASE_URL + "/media/short-dramas/" + id + "/episodes/" + firstNo,
@@ -47,7 +47,7 @@ function execute(url) {
         format: "short",
         ongoing: false,
         nsfw: true,
-        locale: "zh-CN",
+        locale: "zh_CN",
         suggests: [
             { title: "相关推荐", input: String(id), script: "similar.js" }
         ]

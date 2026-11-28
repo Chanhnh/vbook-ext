@@ -2,17 +2,17 @@
     "metadata": {
         "name": "alicesw",
         "author": "Chanhnh",
-        "version": 5,
+        "version": 6,
         "source": "https://www.alicesw.com",
-        "regexp": "(?:www\\.)alicesw\\.(.*?)/novel/.*?\\.html",
+        "regexp": "(https?://)?(www\\.)?alicesw\\.[^/]+/(books/\\d+|novel/.+\\.html)/?",
         "description": "Đọc truyện trên trang alicesw",
-        "locale": "zh_CN",
+        "locale": "zh-CN",
         "language": "javascript",
-        "type": "chinese_novel",
-        "tag": "nsfw"
+        "type": "novel",
+        "nsfw": true
     },
     "script": {
-        "home": "home.js",
+        "explore": "explore.js",
         "detail": "detail.js",
         "toc": "toc.js",
         "chap": "chap.js",
