@@ -1,7 +1,4 @@
-// Pure-JS primitives used by the Fanqie app API.
-// Rhino has no BigInt and CryptoJS cannot round-trip bytes >= 0x80.
-
-var FQ_B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+// Fanqie byte helpers and protocol-specific primitives. Standard crypto uses vBook CryptoJS.
 
 function fqToBytes(data) {
     if (data instanceof Uint8Array) return data;
@@ -23,82 +20,33 @@ function fqConcat() {
     return out;
 }
 
-var FQ_B64_LOOKUP = null;
-var FQ_B64_PAIRS = null;
-
-function fqB64Lookup() {
-    if (FQ_B64_LOOKUP) return FQ_B64_LOOKUP;
-    var table = new Int16Array(256);
-    var i;
-    for (i = 0; i < 256; i++) table[i] = -1;
-    for (i = 0; i < 64; i++) table[FQ_B64_CHARS.charCodeAt(i)] = i;
-    FQ_B64_LOOKUP = table;
-    return table;
+function fqBytesToWordArray(data) {
+    var bytes = fqToBytes(data);
+    var words = [];
+    for (var i = 0; i < bytes.length; i++) {
+        words[i >>> 2] = (words[i >>> 2] || 0) | (bytes[i] << (24 - (i & 3) * 8));
+    }
+    return CryptoJS.lib.WordArray.create(words, bytes.length);
 }
 
-function fqB64PairTable() {
-    if (FQ_B64_PAIRS) return FQ_B64_PAIRS;
-    var pairs = new Array(4096);
-    var i;
-    for (i = 0; i < 4096; i++) {
-        pairs[i] = FQ_B64_CHARS.charAt(i >> 6) + FQ_B64_CHARS.charAt(i & 63);
+function fqWordArrayToBytes(value, start, end) {
+    var words = value.words;
+    start = start || 0;
+    if (end === undefined) end = Number(value.sigBytes);
+    var bytes = new Uint8Array(end - start);
+    for (var i = start; i < end; i++) {
+        bytes[i - start] = (words[i >>> 2] >>> (24 - (i & 3) * 8)) & 255;
     }
-    FQ_B64_PAIRS = pairs;
-    return pairs;
+    return bytes;
 }
 
 function fqB64Encode(data) {
-    var bytes = fqToBytes(data);
-    var pairs = fqB64PairTable();
-    var out = [];
-    var full = bytes.length - (bytes.length % 3);
-    var i;
-    for (i = 0; i < full; i += 3) {
-        var n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
-        out.push(pairs[n >> 12] + pairs[n & 4095]);
-    }
-    var rem = bytes.length - full;
-    if (rem === 1) {
-        var b1 = bytes[full];
-        out.push(FQ_B64_CHARS.charAt(b1 >> 2) + FQ_B64_CHARS.charAt((b1 & 3) << 4) + "==");
-    } else if (rem === 2) {
-        var c1 = bytes[full];
-        var c2 = bytes[full + 1];
-        var m = (c1 << 16) | (c2 << 8);
-        out.push(pairs[m >> 12] + FQ_B64_CHARS.charAt((c2 & 15) << 2) + "=");
-    }
-    return out.join("");
+    return fqBytesToWordArray(data).toString(CryptoJS.enc.Base64);
 }
 
 function fqB64Decode(text) {
-    var str = String(text || "").replace(/[^A-Za-z0-9+/=]/g, "");
-    var lookup = fqB64Lookup();
-    var out = new Uint8Array(Math.floor(str.length * 3 / 4) + 3);
-    var pos = 0;
-    var i;
-    for (i = 0; i < str.length; i += 4) {
-        var e1 = lookup[str.charCodeAt(i)];
-        var e2 = lookup[str.charCodeAt(i + 1)];
-        var e3 = lookup[str.charCodeAt(i + 2)];
-        var e4 = lookup[str.charCodeAt(i + 3)];
-        if (e1 < 0) e1 = 0;
-        if (e2 < 0) e2 = 0;
-        if (e3 < 0) e3 = 0;
-        if (e4 < 0) e4 = 0;
-        var n = (e1 << 18) | (e2 << 12) | (e3 << 6) | e4;
-        out[pos++] = (n >> 16) & 255;
-        if (i + 2 < str.length && str.charAt(i + 2) !== "=") out[pos++] = (n >> 8) & 255;
-        if (i + 3 < str.length && str.charAt(i + 3) !== "=") out[pos++] = n & 255;
-    }
-    return out.subarray(0, pos);
-}
-
-function fqLatin1Bytes(text) {
-    var str = String(text || "");
-    var out = new Uint8Array(str.length);
-    var i;
-    for (i = 0; i < str.length; i++) out[i] = str.charCodeAt(i) & 255;
-    return out;
+    var base64 = String(text || "").replace(/[^A-Za-z0-9+/=]/g, "");
+    return fqWordArrayToBytes(CryptoJS.enc.Base64.parse(base64));
 }
 
 function fqHexEncode(data) {
@@ -240,102 +188,12 @@ function fqRotl32(x, n) {
     return ((x << n) | (x >>> (32 - n))) | 0;
 }
 
-var FQ_MD5_K = [
-    0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee,
-    0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
-    0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be,
-    0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
-    0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa,
-    0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
-    0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed,
-    0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
-    0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
-    0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
-    0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05,
-    0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
-    0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039,
-    0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
-    0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1,
-    0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391
-];
-
-var FQ_MD5_S = [
-    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
-];
-
 function fqMd5(data) {
-    var bytes = fqToBytes(data);
-    var len = bytes.length;
-    var paddedLen = (((len + 8) >>> 6) + 1) * 64;
-    var msg = new Uint8Array(paddedLen);
-    msg.set(bytes);
-    msg[len] = 0x80;
-    var bitLen = len * 8;
-    var lo = bitLen >>> 0;
-    var hi = Math.floor(bitLen / 4294967296) >>> 0;
-    var i;
-    for (i = 0; i < 4; i++) {
-        msg[paddedLen - 8 + i] = (lo >>> (i * 8)) & 255;
-        msg[paddedLen - 4 + i] = (hi >>> (i * 8)) & 255;
-    }
-    var a0 = 0x67452301;
-    var b0 = 0xefcdab89;
-    var c0 = 0x98badcfe;
-    var d0 = 0x10325476;
-    var off;
-    for (off = 0; off < msg.length; off += 64) {
-        var m = new Array(16);
-        for (i = 0; i < 16; i++) {
-            var o = off + i * 4;
-            m[i] = (msg[o] | (msg[o + 1] << 8) | (msg[o + 2] << 16) | (msg[o + 3] << 24)) | 0;
-        }
-        var A = a0;
-        var B = b0;
-        var C = c0;
-        var D = d0;
-        for (i = 0; i < 64; i++) {
-            var F;
-            var g;
-            if (i < 16) {
-                F = (B & C) | (~B & D);
-                g = i;
-            } else if (i < 32) {
-                F = (D & B) | (~D & C);
-                g = (5 * i + 1) % 16;
-            } else if (i < 48) {
-                F = B ^ C ^ D;
-                g = (3 * i + 5) % 16;
-            } else {
-                F = C ^ (B | ~D);
-                g = (7 * i) % 16;
-            }
-            F = (F + A + FQ_MD5_K[i] + m[g]) | 0;
-            A = D;
-            D = C;
-            C = B;
-            B = (B + fqRotl32(F, FQ_MD5_S[i])) | 0;
-        }
-        a0 = (a0 + A) | 0;
-        b0 = (b0 + B) | 0;
-        c0 = (c0 + C) | 0;
-        d0 = (d0 + D) | 0;
-    }
-    var out = new Uint8Array(16);
-    var vals = [a0, b0, c0, d0];
-    for (i = 0; i < 4; i++) {
-        out[i * 4] = vals[i] & 255;
-        out[i * 4 + 1] = (vals[i] >>> 8) & 255;
-        out[i * 4 + 2] = (vals[i] >>> 16) & 255;
-        out[i * 4 + 3] = (vals[i] >>> 24) & 255;
-    }
-    return out;
+    return fqWordArrayToBytes(CryptoJS.MD5(fqBytesToWordArray(data)));
 }
 
 function fqMd5Hex(data) {
-    return fqHexEncode(fqMd5(data));
+    return CryptoJS.MD5(fqBytesToWordArray(data)).toString(CryptoJS.enc.Hex);
 }
 
 function fqReadU32BE(bytes, off) {
@@ -420,193 +278,6 @@ function fqSm3(data) {
     return out;
 }
 
-var FQ_AES_SBOX = [
-    0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
-    0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
-    0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
-    0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75,
-    0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84,
-    0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
-    0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8,
-    0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2,
-    0xcd, 0x0c, 0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
-    0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb,
-    0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79,
-    0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
-    0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
-    0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e,
-    0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
-    0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16
-];
-
-var FQ_AES_INV_SBOX = new Uint8Array(256);
-(function () {
-    var i;
-    for (i = 0; i < 256; i++) FQ_AES_INV_SBOX[FQ_AES_SBOX[i]] = i;
-})();
-
-var FQ_AES_RCON = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
-
-// T-table AES-128 decrypt; tables are built lazily on the first decrypt.
-var FQ_AES_TD0 = null;
-var FQ_AES_TD1 = null;
-var FQ_AES_TD2 = null;
-var FQ_AES_TD3 = null;
-var FQ_AES_M9 = null;
-var FQ_AES_M11 = null;
-var FQ_AES_M13 = null;
-var FQ_AES_M14 = null;
-
-function fqAesExpandKey(keyBytes) {
-    var key = fqToBytes(keyBytes);
-    if (key.length !== 16) throw new Error("AES-128 key must be 16 bytes");
-    var w = new Array(44);
-    var i;
-    for (i = 0; i < 4; i++) {
-        w[i] = ((key[i * 4] << 24) | (key[i * 4 + 1] << 16) | (key[i * 4 + 2] << 8) | key[i * 4 + 3]) >>> 0;
-    }
-    for (i = 4; i < 44; i++) {
-        var t = w[i - 1];
-        if (i % 4 === 0) {
-            t = ((t << 8) | (t >>> 24)) >>> 0;
-            t = ((FQ_AES_SBOX[(t >>> 24) & 255] << 24) |
-                (FQ_AES_SBOX[(t >>> 16) & 255] << 16) |
-                (FQ_AES_SBOX[(t >>> 8) & 255] << 8) |
-                FQ_AES_SBOX[t & 255]) >>> 0;
-            t = (t ^ (FQ_AES_RCON[(i / 4) - 1] << 24)) >>> 0;
-        }
-        w[i] = (w[i - 4] ^ t) >>> 0;
-    }
-    return w;
-}
-
-function fqAesAddRoundKey(state, w, round) {
-    var c;
-    for (c = 0; c < 4; c++) {
-        var k = w[round * 4 + c];
-        state[c * 4] ^= (k >>> 24) & 255;
-        state[c * 4 + 1] ^= (k >>> 16) & 255;
-        state[c * 4 + 2] ^= (k >>> 8) & 255;
-        state[c * 4 + 3] ^= k & 255;
-    }
-}
-
-function fqAesSubBytes(state, inv) {
-    var box = inv ? FQ_AES_INV_SBOX : FQ_AES_SBOX;
-    var i;
-    for (i = 0; i < 16; i++) state[i] = box[state[i]];
-}
-
-function fqAesShiftRows(state, inv) {
-    var tmp = new Uint8Array(state);
-    var r;
-    var c;
-    for (r = 0; r < 4; r++) {
-        for (c = 0; c < 4; c++) {
-            var src = inv ? (c - r + 4) % 4 : (c + r) % 4;
-            state[r + 4 * c] = tmp[r + 4 * src];
-        }
-    }
-}
-
-function fqAesXtime(b) {
-    return ((b << 1) ^ ((b & 0x80) ? 0x1b : 0)) & 255;
-}
-
-function fqAesInitDecryptTables() {
-    if (FQ_AES_TD0) return;
-    var td0 = new Int32Array(256);
-    var td1 = new Int32Array(256);
-    var td2 = new Int32Array(256);
-    var td3 = new Int32Array(256);
-    var m9 = new Uint8Array(256);
-    var m11 = new Uint8Array(256);
-    var m13 = new Uint8Array(256);
-    var m14 = new Uint8Array(256);
-    var i;
-    for (i = 0; i < 256; i++) {
-        var s = FQ_AES_INV_SBOX[i];
-        var s2 = fqAesXtime(s);
-        var s4 = fqAesXtime(s2);
-        var s8 = fqAesXtime(s4);
-        var v9 = s8 ^ s;
-        var v11 = s8 ^ s2 ^ s;
-        var v13 = s8 ^ s4 ^ s;
-        var v14 = s8 ^ s4 ^ s2;
-        m9[s] = v9;
-        m11[s] = v11;
-        m13[s] = v13;
-        m14[s] = v14;
-        td0[i] = (v14 << 24) | (v9 << 16) | (v13 << 8) | v11;
-        td1[i] = (v11 << 24) | (v14 << 16) | (v9 << 8) | v13;
-        td2[i] = (v13 << 24) | (v11 << 16) | (v14 << 8) | v9;
-        td3[i] = (v9 << 24) | (v13 << 16) | (v11 << 8) | v14;
-    }
-    FQ_AES_TD0 = td0;
-    FQ_AES_TD1 = td1;
-    FQ_AES_TD2 = td2;
-    FQ_AES_TD3 = td3;
-    FQ_AES_M9 = m9;
-    FQ_AES_M11 = m11;
-    FQ_AES_M13 = m13;
-    FQ_AES_M14 = m14;
-}
-
-function fqAesDecryptKeySchedule(w) {
-    var kd = new Int32Array(44);
-    var r;
-    var c;
-    for (c = 0; c < 4; c++) {
-        kd[c] = w[40 + c];
-        kd[40 + c] = w[c];
-    }
-    for (r = 1; r < 10; r++) {
-        for (c = 0; c < 4; c++) {
-            var x = w[(10 - r) * 4 + c];
-            var b0 = (x >>> 24) & 255;
-            var b1 = (x >>> 16) & 255;
-            var b2 = (x >>> 8) & 255;
-            var b3 = x & 255;
-            kd[r * 4 + c] = ((FQ_AES_M14[b0] ^ FQ_AES_M11[b1] ^ FQ_AES_M13[b2] ^ FQ_AES_M9[b3]) << 24) |
-                ((FQ_AES_M9[b0] ^ FQ_AES_M14[b1] ^ FQ_AES_M11[b2] ^ FQ_AES_M13[b3]) << 16) |
-                ((FQ_AES_M13[b0] ^ FQ_AES_M9[b1] ^ FQ_AES_M14[b2] ^ FQ_AES_M11[b3]) << 8) |
-                (FQ_AES_M11[b0] ^ FQ_AES_M13[b1] ^ FQ_AES_M9[b2] ^ FQ_AES_M14[b3]);
-        }
-    }
-    return kd;
-}
-
-function fqAesMixColumns(state) {
-    var c;
-    for (c = 0; c < 4; c++) {
-        var i = c * 4;
-        var a0 = state[i];
-        var a1 = state[i + 1];
-        var a2 = state[i + 2];
-        var a3 = state[i + 3];
-        state[i] = fqAesXtime(a0) ^ (fqAesXtime(a1) ^ a1) ^ a2 ^ a3;
-        state[i + 1] = a0 ^ fqAesXtime(a1) ^ (fqAesXtime(a2) ^ a2) ^ a3;
-        state[i + 2] = a0 ^ a1 ^ fqAesXtime(a2) ^ (fqAesXtime(a3) ^ a3);
-        state[i + 3] = (fqAesXtime(a0) ^ a0) ^ a1 ^ a2 ^ fqAesXtime(a3);
-    }
-}
-
-function fqAesEncryptBlock(block, w) {
-    var state = new Uint8Array(block);
-    var round;
-    fqAesAddRoundKey(state, w, 0);
-    for (round = 1; round <= 9; round++) {
-        fqAesSubBytes(state, false);
-        fqAesShiftRows(state, false);
-        fqAesMixColumns(state);
-        fqAesAddRoundKey(state, w, round);
-    }
-    fqAesSubBytes(state, false);
-    fqAesShiftRows(state, false);
-    fqAesAddRoundKey(state, w, 10);
-    return state;
-}
-
 function fqPkcs7Pad(data, blockSize) {
     var bytes = fqToBytes(data);
     var pad = blockSize - (bytes.length % blockSize);
@@ -629,97 +300,29 @@ function fqPkcs7Unpad(data) {
     return bytes.subarray(0, bytes.length - pad);
 }
 
+function fqAesOptions(key, iv, padding) {
+    if (key.length !== 16) throw new Error("AES key must be 16 bytes");
+    iv = fqToBytes(iv);
+    if (iv.length !== 16) throw new Error("AES IV must be 16 bytes");
+    return { iv: fqBytesToWordArray(iv), mode: CryptoJS.mode.CBC, padding: padding };
+}
+
 function fqAesEncrypt(keyBytes, ivBytes, dataBytes) {
     var key = fqToBytes(keyBytes);
-    var iv = fqToBytes(ivBytes);
-    var data = fqPkcs7Pad(dataBytes, 16);
-    if (iv.length !== 16) throw new Error("AES IV must be 16 bytes");
-    var w = fqAesExpandKey(key);
-    var out = new Uint8Array(data.length);
-    var prev = new Uint8Array(iv);
-    var off;
-    for (off = 0; off < data.length; off += 16) {
-        var block = new Uint8Array(16);
-        var i;
-        for (i = 0; i < 16; i++) block[i] = data[off + i] ^ prev[i];
-        block = fqAesEncryptBlock(block, w);
-        out.set(block, off);
-        prev = block;
-    }
-    return out;
+    var options = fqAesOptions(key, ivBytes, CryptoJS.pad.Pkcs7);
+    var encrypted = CryptoJS.AES.encrypt(fqBytesToWordArray(dataBytes), fqBytesToWordArray(key), options);
+    return fqWordArrayToBytes(encrypted.ciphertext);
 }
 
 function fqAesDecrypt(keyBytes, ivBytes, dataBytes) {
     var key = fqToBytes(keyBytes);
-    var iv = fqToBytes(ivBytes);
     var data = fqToBytes(dataBytes);
-    if (iv.length !== 16) throw new Error("AES IV must be 16 bytes");
+    var options = fqAesOptions(key, ivBytes, CryptoJS.pad.NoPadding);
     if (data.length % 16 !== 0) throw new Error("AES ciphertext is not block aligned");
-    var w = fqAesExpandKey(key);
-    fqAesInitDecryptTables();
-    var kd = fqAesDecryptKeySchedule(w);
-    var td0 = FQ_AES_TD0;
-    var td1 = FQ_AES_TD1;
-    var td2 = FQ_AES_TD2;
-    var td3 = FQ_AES_TD3;
-    var sbox = FQ_AES_INV_SBOX;
-    var out = new Uint8Array(data.length);
-    var prev0 = ((iv[0] << 24) | (iv[1] << 16) | (iv[2] << 8) | iv[3]) | 0;
-    var prev1 = ((iv[4] << 24) | (iv[5] << 16) | (iv[6] << 8) | iv[7]) | 0;
-    var prev2 = ((iv[8] << 24) | (iv[9] << 16) | (iv[10] << 8) | iv[11]) | 0;
-    var prev3 = ((iv[12] << 24) | (iv[13] << 16) | (iv[14] << 8) | iv[15]) | 0;
-    var off;
-    for (off = 0; off < data.length; off += 16) {
-        var c0 = ((data[off] << 24) | (data[off + 1] << 16) | (data[off + 2] << 8) | data[off + 3]) | 0;
-        var c1 = ((data[off + 4] << 24) | (data[off + 5] << 16) | (data[off + 6] << 8) | data[off + 7]) | 0;
-        var c2 = ((data[off + 8] << 24) | (data[off + 9] << 16) | (data[off + 10] << 8) | data[off + 11]) | 0;
-        var c3 = ((data[off + 12] << 24) | (data[off + 13] << 16) | (data[off + 14] << 8) | data[off + 15]) | 0;
-        var s0 = c0 ^ kd[0];
-        var s1 = c1 ^ kd[1];
-        var s2 = c2 ^ kd[2];
-        var s3 = c3 ^ kd[3];
-        var r;
-        for (r = 1; r < 10; r++) {
-            var k = r * 4;
-            var a0 = td0[(s0 >>> 24) & 255] ^ td1[(s3 >>> 16) & 255] ^ td2[(s2 >>> 8) & 255] ^ td3[s1 & 255] ^ kd[k];
-            var a1 = td0[(s1 >>> 24) & 255] ^ td1[(s0 >>> 16) & 255] ^ td2[(s3 >>> 8) & 255] ^ td3[s2 & 255] ^ kd[k + 1];
-            var a2 = td0[(s2 >>> 24) & 255] ^ td1[(s1 >>> 16) & 255] ^ td2[(s0 >>> 8) & 255] ^ td3[s3 & 255] ^ kd[k + 2];
-            var a3 = td0[(s3 >>> 24) & 255] ^ td1[(s2 >>> 16) & 255] ^ td2[(s1 >>> 8) & 255] ^ td3[s0 & 255] ^ kd[k + 3];
-            s0 = a0;
-            s1 = a1;
-            s2 = a2;
-            s3 = a3;
-        }
-        var p0 = ((sbox[(s0 >>> 24) & 255] << 24) | (sbox[(s3 >>> 16) & 255] << 16) | (sbox[(s2 >>> 8) & 255] << 8) | sbox[s1 & 255]) ^ kd[40];
-        var p1 = ((sbox[(s1 >>> 24) & 255] << 24) | (sbox[(s0 >>> 16) & 255] << 16) | (sbox[(s3 >>> 8) & 255] << 8) | sbox[s2 & 255]) ^ kd[41];
-        var p2 = ((sbox[(s2 >>> 24) & 255] << 24) | (sbox[(s1 >>> 16) & 255] << 16) | (sbox[(s0 >>> 8) & 255] << 8) | sbox[s3 & 255]) ^ kd[42];
-        var p3 = ((sbox[(s3 >>> 24) & 255] << 24) | (sbox[(s2 >>> 16) & 255] << 16) | (sbox[(s1 >>> 8) & 255] << 8) | sbox[s0 & 255]) ^ kd[43];
-        var v0 = p0 ^ prev0;
-        var v1 = p1 ^ prev1;
-        var v2 = p2 ^ prev2;
-        var v3 = p3 ^ prev3;
-        out[off] = (v0 >>> 24) & 255;
-        out[off + 1] = (v0 >>> 16) & 255;
-        out[off + 2] = (v0 >>> 8) & 255;
-        out[off + 3] = v0 & 255;
-        out[off + 4] = (v1 >>> 24) & 255;
-        out[off + 5] = (v1 >>> 16) & 255;
-        out[off + 6] = (v1 >>> 8) & 255;
-        out[off + 7] = v1 & 255;
-        out[off + 8] = (v2 >>> 24) & 255;
-        out[off + 9] = (v2 >>> 16) & 255;
-        out[off + 10] = (v2 >>> 8) & 255;
-        out[off + 11] = v2 & 255;
-        out[off + 12] = (v3 >>> 24) & 255;
-        out[off + 13] = (v3 >>> 16) & 255;
-        out[off + 14] = (v3 >>> 8) & 255;
-        out[off + 15] = v3 & 255;
-        prev0 = c0;
-        prev1 = c1;
-        prev2 = c2;
-        prev3 = c3;
-    }
-    return fqPkcs7Unpad(out);
+    if (!data.length) return data;
+    var plain = CryptoJS.AES.decrypt({ ciphertext: fqBytesToWordArray(data) }, fqBytesToWordArray(key), options);
+    // Leave the bytes untouched when the payload has no valid PKCS#7 padding.
+    return fqPkcs7Unpad(fqWordArrayToBytes(plain));
 }
 
 function fqU64(hi, lo) {
@@ -912,7 +515,7 @@ function fqQueryParam(query, key) {
 }
 
 function fqSha512Bytes(data) {
-    return new Uint8Array(fqSha512.array(data));
+    return fqWordArrayToBytes(CryptoJS.SHA512(fqBytesToWordArray(data)));
 }
 
 function fqArgus(query, stubHex, ts) {

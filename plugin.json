@@ -123,7 +123,7 @@
       "name": "Fanqie Manhua",
       "author": "Chanhnh",
       "path": "https://raw.githubusercontent.com/Chanhnh/vbook-ext/next/fq-manhua/plugin.zip",
-      "version": 1,
+      "version": 2,
       "source": "https://fanqienovel.com",
       "icon": "https://raw.githubusercontent.com/Chanhnh/vbook-ext/next/fq-manhua/icon.png",
       "description": "Truyện tranh Fanqie (番茄漫画). Tìm kiếm, mục lục và chương dùng API app.\nBấm action Đăng ký device mới trước khi xem thể loại, tìm kiếm hoặc đọc chương; đăng ký mới sẽ thay device cũ.\nDevice bị thu hồi thì bấm Đăng ký device mới để thay.",

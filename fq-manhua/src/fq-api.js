@@ -3,9 +3,9 @@
 var FQ_DEFAULT_DEVICE_TYPE = "P30";
 var FQ_DEFAULT_DEVICE_BRAND = "realme";
 
-var FQ_READING_BASE = "https://reading.snssdk.com";
 var FQ_DEVICE_REGISTER_URL = "https://i.snssdk.com/service/2/device_register/";
 var FQ_API_BASE = "https://api5-normal-sinfonlineb.fqnovel.com";
+var FQ_READING_BASE = FQ_API_BASE;
 var FQ_SHARED_KEY = fqHexDecode("ac25c67ddd8f38c1b37a2348828e222e");
 var FQ_SIGN_KEY = fqHexDecode("ac1adaae95a7af94a5114ab3b3a97dd80050aa0a39314c40528caec95256c28c");
 var FQ_FIXED_STRING = fqB64Decode("TdTC5rgxYgkOUrPHpnM7pByyRiuCmrWKGWs521cXdST0m69/COjWjSanLjfBqVovHwWlGJKu8pSXMrYqOKrdWA==");

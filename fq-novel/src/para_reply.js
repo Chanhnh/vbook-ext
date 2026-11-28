@@ -1,4 +1,5 @@
 load('config.js');
+load('crypto.js');
 load('fq-crypto.js');
 
 function fqParseParams(input) {

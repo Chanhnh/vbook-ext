@@ -1,6 +1,5 @@
 load('config.js');
-load('fq-sha512.js');
-load('fflate.js');
+load('crypto.js');
 load('fq-crypto.js');
 load('fq-api.js');
 
@@ -108,10 +107,21 @@ function execute(url) {
     var bookId = fqComicBookId(url);
     if (!bookId) return Response.error("Không tìm thấy book_id trong liên kết Fanqie.");
 
+    var apiError = "";
+    try {
+        var list = fqBookDirectory(fqResolveDevice(), bookId);
+        var apiChapters = fqTocFromApi(list, bookId);
+        if (apiChapters.length) return Response.success(apiChapters);
+        apiError = "Fanqie không trả về danh sách chương.";
+    } catch (e) {
+        apiError = fqErrorMessage(e);
+    }
+
     try {
         var pageUrl = fqWebBase() + "/page/" + bookId;
         var response = fetch(pageUrl, {
-            headers: { "User-Agent": UserAgent.chrome() }
+            headers: { "User-Agent": UserAgent.chrome() },
+            timeout: 10000
         });
         if (response.ok) {
             var state = fqParsePageState(response.text());
@@ -121,16 +131,8 @@ function execute(url) {
             if (chapters.length) return Response.success(chapters);
         }
     } catch (e) {
-        // Fall back to the app API below.
+        // Preserve the API error when the optional web fallback also fails.
     }
 
-    try {
-        var device = fqResolveDevice();
-        var list = fqBookDirectory(device, bookId);
-        var apiChapters = fqTocFromApi(list, bookId);
-        if (!apiChapters.length) return Response.error("Fanqie không trả về danh sách chương.");
-        return Response.success(apiChapters);
-    } catch (e) {
-        return Response.error(fqErrorMessage(e));
-    }
+    return Response.error(apiError);
 }

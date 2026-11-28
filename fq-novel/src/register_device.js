@@ -1,4 +1,4 @@
-load('fq-sha512.js');
+load('crypto.js');
 load('fq-crypto.js');
 load('fq-api.js');
 

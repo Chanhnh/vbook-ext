@@ -17,18 +17,13 @@ function execute(url) {
     if (response.ok) {
         let doc = response.html();
         
-        let el = doc.select(".page-directory-content a.chapter-item-title")
-
-        const book = [];
-        for (var i =0; i < el.size(); i++) {
-            var e = el.get(i);
-            book.push({
-                name: e.text(),           
-                url: config_host + "" + e.attr("href"),
+        return Response.success(doc.select(".page-directory-content a.chapter-item-title").map(function (e) {
+            return {
+                name: e.text(),
+                url: config_host + e.attr("href"),
                 host: config_host
-            })
-        }
-        return Response.success(book);
+            };
+        }));
     }
     return null;
 }

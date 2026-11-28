@@ -1,5 +1,6 @@
 load('config.js');
 load('fflate.js');
+load('crypto.js');
 load('fq-crypto.js');
 load('fq-api.js');
 

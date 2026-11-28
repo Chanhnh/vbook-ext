@@ -1,5 +1,5 @@
 load('config.js');
-load('fq-sha512.js');
+load('crypto.js');
 load('fflate.js');
 load('fq-crypto.js');
 load('fq-image.js');

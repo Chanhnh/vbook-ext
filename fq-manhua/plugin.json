@@ -2,7 +2,7 @@
   "metadata": {
     "name": "Fanqie Manhua",
     "author": "Chanhnh",
-    "version": 1,
+    "version": 2,
     "source": "https://fanqienovel.com",
     "regexp": " ",
     "description": "Truyện tranh Fanqie (番茄漫画). Tìm kiếm, mục lục và chương dùng API app.\nBấm action Đăng ký device mới trước khi xem thể loại, tìm kiếm hoặc đọc chương; đăng ký mới sẽ thay device cũ.\nDevice bị thu hồi thì bấm Đăng ký device mới để thay.",
@@ -12,6 +12,7 @@
   },
   "script": {
     "home": "home.js",
+    "explore": "explore.js",
     "detail": "detail.js",
     "genre": "genre.js",
     "toc": "toc.js",
