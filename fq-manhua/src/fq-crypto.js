@@ -301,7 +301,7 @@ function fqPkcs7Unpad(data) {
 }
 
 function fqAesOptions(key, iv, padding) {
-    if (key.length !== 16) throw new Error("AES key must be 16 bytes");
+    if (key.length !== 16 && key.length !== 24 && key.length !== 32) throw new Error("AES key must be 16, 24 or 32 bytes");
     iv = fqToBytes(iv);
     if (iv.length !== 16) throw new Error("AES IV must be 16 bytes");
     return { iv: fqBytesToWordArray(iv), mode: CryptoJS.mode.CBC, padding: padding };
@@ -520,11 +520,11 @@ function fqSha512Bytes(data) {
 
 function fqArgus(query, stubHex, ts) {
     var deviceId = fqQueryParam(query, "device_id");
-    var versionName = fqQueryParam(query, "version_name") || "7.0.1.32";
+    var versionName = fqQueryParam(query, "version_name") || "";
     var bodyHash = fqSm3(stubHex ? fqHexDecode(stubHex) : new Uint8Array(16));
     var queryHash = fqSm3(fqUtf8Encode(query || ""));
     var randomBytes = fqRandomBytes(4);
-    var randomInt = ((randomBytes[0] | (randomBytes[1] << 8) | (randomBytes[2] << 16) | (randomBytes[3] << 24)) >>> 0) % 0x7fffffff;
+    var randomInt = (randomBytes[0] | (randomBytes[1] << 8) | (randomBytes[2] << 16) | (randomBytes[3] << 24)) >>> 0;
     var pb = new FqPbWriter();
     pb.number(1, 0x20200929 * 2);
     pb.number(2, 2);

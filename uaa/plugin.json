@@ -2,7 +2,7 @@
   "metadata": {
     "name": "UAA Novel",
     "author": "Chanhnh",
-    "version": 3,
+    "version": 4,
     "source": "https://www.uaa.com/novel/list",
     "regexp": "https://www.uaa.com/novel/intro?id=\\d+/?$",
     "description": "Đọc truyện trên trang UAA",

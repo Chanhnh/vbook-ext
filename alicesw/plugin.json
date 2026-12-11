@@ -2,7 +2,7 @@
     "metadata": {
         "name": "alicesw",
         "author": "Chanhnh",
-        "version": 6,
+        "version": 7,
         "source": "https://www.alicesw.com",
         "regexp": "(https?://)?(www\\.)?alicesw\\.[^/]+/(books/\\d+|novel/.+\\.html)/?",
         "description": "Đọc truyện trên trang alicesw",
@@ -17,6 +17,7 @@
         "toc": "toc.js",
         "chap": "chap.js",
         "search": "search.js",
+        "filter": "filter.js",
         "genre": "genre.js"
     }
 }

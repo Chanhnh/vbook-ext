@@ -4,14 +4,41 @@ load('fq-crypto.js');
 load('fq-api.js');
 load('fq-catalog.js');
 
-function fqComicFeed(device) {
-    var data = fqComicRequest(device, "/reading/bookapi/bookmall/tab/v", {
-        tab_type: "9",
-        offset: "0",
-        client_template: "0"
-    });
-    // This endpoint returns a fixed recommendation pool, so it has no next page.
-    return fqComicItems(data.tab_item || [], null, "110");
+function fqComicFeed(device, page) {
+    var state = fqParseJson(page) || {};
+    var offset = /^\d+$/.test(String(state.offset || "")) ? String(state.offset) : "0";
+    var sessionId = String(state.sessionId || "");
+    var items = [];
+    var next = "";
+    var attempts = 0;
+    do {
+        var extra = {
+            tab_type: "9",
+            offset: offset,
+            client_template: "0"
+        };
+        if (sessionId) extra.session_id = sessionId;
+        var data = fqComicRequest(device, "/reading/bookapi/bookmall/tab/v", extra);
+        items = fqComicItems(data.tab_item || [], null, "110");
+        var tabs = data.tab_item || [];
+        var selected = null;
+        for (var i = 0; i < tabs.length; i++) {
+            if (String(tabs[i].tab_type) === "9") { selected = tabs[i]; break; }
+        }
+        var nextOffset = selected ? Number(selected.next_offset) : NaN;
+        if (selected && isFinite(nextOffset) && nextOffset > Number(offset)) {
+            next = JSON.stringify({
+                offset: String(nextOffset),
+                sessionId: String(selected.session_id || sessionId || "")
+            });
+            var parsedNext = fqParseJson(next);
+            if (parsedNext) offset = String(parsedNext.offset);
+            if (parsedNext && parsedNext.sessionId) sessionId = String(parsedNext.sessionId);
+        } else {
+            next = "";
+        }
+    } while (!items.length && next && ++attempts < 3);
+    return { items: items, next: next };
 }
 
 function fqComicLanding(device, opt, page) {
@@ -61,7 +88,10 @@ function execute(input, page) {
         return Response.error(fqErrorMessage(e));
     }
     try {
-        if (opt.feed) return Response.success(fqComicFeed(device), "");
+        if (opt.feed) {
+            var feed = fqComicFeed(device, page);
+            return Response.success(feed.items, feed.next);
+        }
         var result = fqComicLanding(device, opt, page);
         return Response.success(result.items, result.next);
     } catch (e) {

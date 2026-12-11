@@ -42,9 +42,11 @@ function rankItems(section) {
         var link = links.get(i);
         var href = link.attr("href");
         if (!href) continue;
-        var inner = link.select("div.min-w-0 div");
-        var name = inner.size() > 0 ? inner.first().text() : link.text();
-        var description = inner.size() > 1 ? inner.last().text() : "";
+        var titles = link.select("div.min-w-0 h3");
+        var name = titles.size() > 0 ? titles.text() : "";
+        if (!name) name = link.select("h3").text();
+        if (!name) name = link.select("div.min-w-0").text();
+        var description = link.select("div.min-w-0 p").text();
         if (!name) continue;
         items.push({ name: name, link: absUrl(href), description: description, host: BASE_URL });
     }
@@ -65,12 +67,23 @@ function execute() {
     var doc = response.html();
 
     var sections = [];
-    var quality = homeSection(doc, "不可错过的口碑作品", "a.book-card");
+
+    var original = homeSection(doc, "本站原创", "a.book-card");
+    sections.push({
+        id: "original",
+        title: "本站原创",
+        type: "horizontal_list",
+        items: cardItems(original),
+        more: moreAction("本站原创", "api/v1/operations/blocks/23/books?page_size=21&period=month&zh=hans")
+    });
+
+    var quality = homeSection(doc, "不可错过的口碑作品", ".rank-preview a");
     sections.push({
         id: "quality",
         title: "不可错过的口碑作品",
-        type: "horizontal_list",
-        items: cardItems(quality)
+        type: "ranking",
+        items: rankItems(quality),
+        more: moreAction("不可错过的口碑作品", "/rankings?tab=quality")
     });
 
     var shuffle = homeSection(doc, "随机好书", "a.book-card");
@@ -88,7 +101,7 @@ function execute() {
         title: "热门作品",
         type: "grid",
         items: parseBookList(hot),
-        more: moreAction("热门作品", "/search")
+        more: moreAction("热门作品", "/rankings?tab=hot&period=day")
     });
 
     var latest = homeSection(doc, "最新作品", "article.book-feature");
@@ -100,22 +113,13 @@ function execute() {
         more: moreAction("最新作品", "/search?sort=latest")
     });
 
-    var completed = homeSection(doc, "完结佳作", "a.book-card");
-    sections.push({
-        id: "completed",
-        title: "完结佳作",
-        type: "horizontal_list",
-        items: cardItems(completed),
-        more: moreAction("完结佳作", "api/v1/operations/blocks/14/books?page_size=21&period=total&zh=hans")
-    });
-
     var ranking = homeSection(doc, "热门排行", ".rank-preview a");
     sections.push({
         id: "ranking",
         title: "热门排行",
         type: "ranking",
         items: rankItems(ranking),
-        more: moreAction("热门排行", "api/v1/operations/blocks/15/books?page_size=21&period=week&zh=hans")
+        more: moreAction("热门排行", "/rankings?tab=hot")
     });
 
     return Response.success(sections);

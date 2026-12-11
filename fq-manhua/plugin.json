@@ -2,45 +2,22 @@
   "metadata": {
     "name": "Fanqie Manhua",
     "author": "Chanhnh",
-    "version": 2,
+    "version": 3,
     "source": "https://fanqienovel.com",
     "regexp": " ",
-    "description": "Truyện tranh Fanqie (番茄漫画). Tìm kiếm, mục lục và chương dùng API app.\nBấm action Đăng ký device mới trước khi xem thể loại, tìm kiếm hoặc đọc chương; đăng ký mới sẽ thay device cũ.\nDevice bị thu hồi thì bấm Đăng ký device mới để thay.",
+    "description": "Truyện tranh Fanqie (番茄漫画). Tìm kiếm, mục lục và chương dùng API app.\nThiết bị được đăng ký và tự đổi mới khi cần, không cần thao tác thủ công.",
     "locale": "zh-CN",
     "language": "javascript",
     "type": "comic"
   },
   "script": {
     "home": "home.js",
-    "explore": "explore.js",
     "detail": "detail.js",
-    "genre": "genre.js",
     "toc": "toc.js",
     "search": "search.js",
     "chap": "chap.js"
   },
-  "actions": {
-    "register_device": {
-      "name": "Đăng ký device mới",
-      "description": "Gọi Fanqie tạo cặp device_id/install_id mới và dùng cho extension (thay device cũ nếu có)",
-      "script": "register_device.js"
-    }
-  },
   "config": {
-    "DEVICE_TYPE": {
-      "title": "Device type",
-      "subtitle": "Dùng khi đăng ký device mới",
-      "mode": "input",
-      "format": "text",
-      "default": "P30"
-    },
-    "DEVICE_BRAND": {
-      "title": "Device brand",
-      "subtitle": "Dùng khi đăng ký device mới",
-      "mode": "input",
-      "format": "text",
-      "default": "realme"
-    },
     "cmt_sort": {
       "title": "Sắp xếp bình luận",
       "subtitle": "Kiểu sắp xếp cho phần bình luận",

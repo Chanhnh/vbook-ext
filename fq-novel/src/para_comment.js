@@ -34,7 +34,7 @@ function execute(input, next) {
 
         if (!itemId) return Response.error("Thiếu item_id");
 
-        var query = "aid=1967" + (deviceId ? "&device_id=" + encodeURIComponent(deviceId) : "") + "&version_code=70132&device_platform=android&version_name=7.0.1.32";
+        var query = "aid=1967" + (deviceId ? "&device_id=" + encodeURIComponent(deviceId) : "") + "&version_code=65132&device_platform=android&version_name=6.5.1.32";
         var url = "https://api5-normal-sinfonlineb.fqnovel.com/novel/commentapi/comment/list/" + encodeURIComponent(itemId) + "/v1?" + query;
         var body = {
             "business_param": {

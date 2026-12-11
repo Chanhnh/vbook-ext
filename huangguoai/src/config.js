@@ -20,12 +20,9 @@ function absUrl(url) {
     return BASE_URL + url;
 }
 
-// The image CDN serves AES-encrypted bytes; cover.js decrypts them on device.
-// The site's own "no cover" graphic is replaced by the app's placeholder.
-let ENCRYPTED_COVER_HOSTS = [
-    "pic.qnlycc.cn", "new.qnlycc.cn", "image.qnlycc.cn", "new2.qnlycc.cn", "pic.aluxvl.cn",
-    "pic.drleao.cn", "new.drleao.cn", "new2.drleao.cn", "image.drleao.cn"
-];
+// The image CDN may serve AES-encrypted bytes under any host (it rotates), so every
+// cover goes through cover.js, which sniffs the fetched bytes and decrypts only when
+// they are not a plain image. The site's "no cover" graphic uses the app's placeholder.
 
 function imgUrl(url) {
     url = absUrl(url);
@@ -35,11 +32,7 @@ function imgUrl(url) {
     url = url.replace(/\?.*$/, "");
     // The site's own "no cover" graphic is replaced by the app's placeholder.
     if (url.indexOf("/static/web/images/cover-placeholder") !== -1) return "";
-    let host = url.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
-    for (let i = 0; i < ENCRYPTED_COVER_HOSTS.length; i++) {
-        if (host === ENCRYPTED_COVER_HOSTS[i]) return url + "#script=cover.js";
-    }
-    return url;
+    return url + "#script=cover.js";
 }
 
 function videoInfo(url) {

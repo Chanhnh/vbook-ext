@@ -20,6 +20,10 @@ function looksLikeImage(words, length) {
     if (a === 71 && b === 73 && c === 70 && d === 56) return true; // GIF
     if (a === 82 && b === 73 && c === 70 && d === 70) return true; // WEBP
     if (a === 66 && b === 77) return true; // BMP
+    // AVIF: ftyp box at bytes 4-11 ("ftyp" + "avif"/"avis"); plain AVIF must not be decrypted.
+    if (length >= 12 && byteAt(words, 4) === 102 && byteAt(words, 5) === 116 && byteAt(words, 6) === 121 && byteAt(words, 7) === 112
+        && byteAt(words, 8) === 97 && byteAt(words, 9) === 118 && byteAt(words, 10) === 105
+        && (byteAt(words, 11) === 102 || byteAt(words, 11) === 115)) return true;
     return false;
 }
 

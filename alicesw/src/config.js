@@ -29,8 +29,10 @@ function imageUrl(src) {
     if (i >= 0) {
         var end = src.indexOf("&", i);
         var encoded = end >= 0 ? src.substring(i + 4, end) : src.substring(i + 4);
-        return absUrl(encoded.split("%2F").join("/").split("%2f").join("/"));
+        src = encoded.split("%2F").join("/").split("%2f").join("/");
     }
+    var media = src.match(/\/api\/v1\/media\/(?:t\/\d+\/)?([A-Za-z0-9]+)/);
+    if (media) return absUrl("/api/v1/media/" + media[1]);
     return absUrl(src);
 }
 

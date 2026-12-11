@@ -294,7 +294,9 @@ function fqPkcs7Unpad(data) {
 }
 
 function fqAesKey(key) {
-    if (key.length !== 16) throw new Error("AES-128 key must be 16 bytes");
+    // Chapter keys from registerkey may be 16/24/32 bytes depending on the server key version;
+    // Argus/TTEncrypt/registerkey callers always pass 16-byte keys.
+    if (key.length !== 16 && key.length !== 24 && key.length !== 32) throw new Error("AES key must be 16, 24 or 32 bytes");
     return fqBytesToWordArray(key);
 }
 
@@ -521,11 +523,11 @@ var FQ_SIGN_KEY = fqHexDecode("ac1adaae95a7af94a5114ab3b3a97dd80050aa0a39314c405
 
 function fqArgus(query, stubHex, ts) {
     var deviceId = fqQueryParam(query, "device_id");
-    var versionName = fqQueryParam(query, "version_name") || "7.0.1.32";
+    var versionName = fqQueryParam(query, "version_name") || "";
     var bodyHash = fqSm3(stubHex ? fqHexDecode(stubHex) : new Uint8Array(16));
     var queryHash = fqSm3(fqUtf8Encode(query || ""));
     var randomBytes = fqRandomBytes(4);
-    var randomInt = ((randomBytes[0] | (randomBytes[1] << 8) | (randomBytes[2] << 16) | (randomBytes[3] << 24)) >>> 0) % 0x7fffffff;
+    var randomInt = (randomBytes[0] | (randomBytes[1] << 8) | (randomBytes[2] << 16) | (randomBytes[3] << 24)) >>> 0;
     var pb = new FqPbWriter();
     pb.number(1, 0x20200929 * 2);
     pb.number(2, 2);

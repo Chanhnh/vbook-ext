@@ -36,32 +36,6 @@ function fqComicMenu(category, gender, title, sub) {
     };
 }
 
-function fqComicGenres(device) {
-    var data = fqComicRequest(device, "/reading/bookapi/new_category/front/v:version/", {
-        source: "",
-        distinct_style: "1",
-        new_category_tab: "5"
-    });
-    var out = [];
-    var seen = {};
-    fqCatalogWalk(data.category_tab_data || data.categoryTabData, function (node) {
-        var category = node.category_data || node.categoryData;
-        if (!category || !category.name) return;
-        var landing = category.category_landpage_url || category.categoryLandpageUrl;
-        if (fqCatalogParam(landing, "genreType") !== "110") return;
-        var id = fqCatalogParam(landing, "categoryId") || String(category.category_id || category.categoryId || "");
-        var gender = fqCatalogParam(landing, "gender") || "2";
-        var sub = fqCatalogParam(landing, "subCategoryIds");
-        if (!/^\d+$/.test(id)) return;
-        var item = fqComicMenu(id, gender, category.name, sub);
-        if (seen[item.input]) return;
-        seen[item.input] = true;
-        out.push(item);
-    }, 0);
-    if (!out.length) throw fqError("EMPTY", "Nguồn chưa trả thể loại manga.");
-    return out;
-}
-
 function fqComicBookItem(book) {
     var bookId = String(book.book_id || "");
     if (!/^\d{15,20}$/.test(bookId) || !book.book_name) return null;

@@ -1,12 +1,34 @@
 load('config.js');
 
-function homeSection(doc, title) {
-    let found = null;
-    doc.select("section.hg-section").forEach(function (section) {
-        let h2 = section.select("h2").first();
-        if (!found && h2 && h2.text() === title) found = section;
+var SECTION_IDS = {
+    "黄果原创": "original",
+    "精选推荐": "recommend",
+    "最近上新": "latest",
+    "热播短剧": "hot"
+};
+var SECTION_SUBTITLES = {
+    "精选推荐": "热门短剧推荐",
+    "最近上新": "刚刚更新的短剧"
+};
+
+function tagItems(section) {
+    let items = [];
+    section.select("a").forEach(function (el) {
+        let href = el.attr("href");
+        let name = el.text().replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "");
+        if (!name || href.indexOf("/tag/") !== 0) return;
+        items.push({
+            name: name,
+            action: { type: "list", name: name, script: "search.js", input: href }
+        });
     });
-    return found;
+    return items;
+}
+
+function seeMore(section, title) {
+    let href = section.select(".hg-see-more").first().attr("href");
+    if (!href) return null;
+    return { type: "list", name: title, script: "search.js", input: href };
 }
 
 function execute() {
@@ -38,44 +60,36 @@ function execute() {
         sections.push({ id: "banner", title: "", subtitle: "", type: "banner", items: banners });
     }
 
-    let recommended = homeSection(doc, "精选推荐");
-    if (recommended) {
-        sections.push({
-            id: "recommend",
-            title: "精选推荐",
-            subtitle: "热门短剧推荐",
-            type: "grid",
-            items: cardItems(recommended),
-            more: { type: "list", name: "精选推荐", script: "search.js", input: "/recommend" }
-        });
-    }
+    // Mirror the homepage sections in document order. 专题推荐 links to topic
+    // pages, not video details, and has no drama cards, so cardItems() is
+    // empty there and the section is skipped.
+    let order = 0;
+    doc.select("section.hg-section").forEach(function (section) {
+        order++;
+        let title = section.select("h2").first().text().replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "");
+        if (!title) return;
 
-    let latest = homeSection(doc, "最近上新");
-    if (latest) {
-        sections.push({
-            id: "latest",
-            title: "最近上新",
-            subtitle: "刚刚更新的短剧",
-            type: "grid",
-            items: cardItems(latest),
-            more: { type: "list", name: "最近上新", script: "search.js", input: "/newest" }
-        });
-    }
-
-    let rankResponse = fetch(BASE_URL + "/ranks/hot/");
-    if (rankResponse.ok) {
-        let ranking = rankItems(rankResponse.html());
-        if (ranking.length > 0) {
-            sections.push({
-                id: "ranking",
-                title: "热播榜",
-                subtitle: "",
-                type: "ranking",
-                items: ranking,
-                more: { type: "list", name: "热播榜", script: "search.js", input: "/ranks/hot/" }
-            });
+        if (title === "热门标签") {
+            let items = tagItems(section);
+            if (items.length > 0) {
+                sections.push({ id: "tags", title: title, subtitle: "", type: "chip", items: items });
+            }
+            return;
         }
-    }
+
+        let items = cardItems(section);
+        if (items.length === 0) return;
+        let found = {
+            id: SECTION_IDS[title] || "home-" + order,
+            title: title,
+            subtitle: SECTION_SUBTITLES[title] || "",
+            type: "grid",
+            items: items
+        };
+        let more = seeMore(section, title);
+        if (more) found.more = more;
+        sections.push(found);
+    });
 
     return Response.success(sections);
 }

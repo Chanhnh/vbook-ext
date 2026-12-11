@@ -64,7 +64,7 @@ function execute(url) {
                 script: "gen.js"
             }],
             comment: {
-                input: "/api/novel/app/novel/comments?novelId=" + id + "&sortType=1",
+                input: "/api/novel/web/novel/comments?novelId=" + id + "&sortType=1",
                 script: "comment.js"
             },
             host: BASE_URL

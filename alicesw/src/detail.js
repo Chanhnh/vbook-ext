@@ -19,8 +19,9 @@ function execute(url) {
     var doc = response.html();
     var bookId = extractBookId(doc.html());
 
-    var authorLink = doc.select("a[href^='/search?author=']").first();
-    var author = authorLink ? authorLink.text() : "";
+    var authorLink = doc.select("a[href*='scope=author'], a[href*='/search?author=']").first();
+    var author = authorLink ? authorLink.select("span[data-zh-skip]").text() : "";
+    if (!author && authorLink) author = authorLink.text();
     var categoryLink = doc.select("a[href^='/search?category=']").first();
 
     var coverImages = doc.select("[class*=page_cover] img");
