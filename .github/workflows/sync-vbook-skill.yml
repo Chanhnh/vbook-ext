@@ -1,0 +1,66 @@
+name: Sync vbook-extensions skill
+
+# Sync .agents/skills/vbook-extensions/ and extension-api.md (repo root)
+# from Darkrai9x/vbook-extensions@master into branch `next` of this repo.
+# Upstream wins: local edits inside the skill folder are overwritten.
+# scripts/servers.json is per-machine and is never synced or committed.
+
+on:
+  schedule:
+    # Every 3 days (~09:00 UTC+7, day-of-month 1/4/7/.../31)
+    - cron: '0 2 */3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-vbook-skill
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch next
+        uses: actions/checkout@v4
+        with:
+          ref: next
+          fetch-depth: 0
+
+      - name: Clone upstream (sparse)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --filter=blob:none --sparse --branch master \
+            https://github.com/Darkrai9x/vbook-extensions.git "$RUNNER_TEMP/upstream"
+          # Root-level files (extension-api.md) are always included in cone mode.
+          git -C "$RUNNER_TEMP/upstream" sparse-checkout set .agents/skills/vbook-extensions
+          echo "UPSTREAM_SHA=$(git -C "$RUNNER_TEMP/upstream" rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          test -f "$RUNNER_TEMP/upstream/extension-api.md"
+          test -f "$RUNNER_TEMP/upstream/.agents/skills/vbook-extensions/SKILL.md"
+
+      - name: Sync skill folder and extension-api.md
+        run: |
+          set -euo pipefail
+          mkdir -p .agents/skills/vbook-extensions
+          rsync -a --delete --exclude 'scripts/servers.json' \
+            "$RUNNER_TEMP/upstream/.agents/skills/vbook-extensions/" \
+            .agents/skills/vbook-extensions/
+          install -D -m 0644 "$RUNNER_TEMP/upstream/extension-api.md" ./extension-api.md
+          # The two copies of the API contract must stay identical (per SKILL.md).
+          cmp extension-api.md .agents/skills/vbook-extensions/reference/extension-api.md
+
+      - name: Commit and push if changed
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- .agents/skills/vbook-extensions extension-api.md
+          git rm --cached --ignore-unmatch -q .agents/skills/vbook-extensions/scripts/servers.json || true
+          if git diff --cached --quiet; then
+            echo "No changes from upstream @$UPSTREAM_SHA; nothing to commit."
+            exit 0
+          fi
+          git diff --cached --stat
+          git commit -m "chore: sync vbook-extensions skill from Darkrai9x@$UPSTREAM_SHA"
+          git push origin HEAD:next
