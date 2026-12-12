@@ -22,23 +22,41 @@ function execute(data) {
         let video = getVideo(input.bvid);
         let part = getPart(video, Number(input.part));
         if (String(part.cid) !== String(input.cid)) return Response.error("CID không khớp với phần video đã chọn.");
-        let playback = getPlayback(input.bvid, input.cid, input.quality, input.part);
-        let pair = dashPair(playback, input.quality);
-        let headers = requestHeaders(videoUrl(input.bvid, input.part));
-        let result = {
-            type: "native",
-            host: videoUrl(input.bvid, input.part),
-            headers: headers,
-            data: dashUrl(pair.video),
-            mimeType: "video/mp4",
-            audios: [{
-                data: dashUrl(pair.audio),
-                type: "audio/mp4",
-                label: "AAC",
-                language: "und",
-                headers: requestHeaders(videoUrl(input.bvid, input.part))
-            }]
-        };
+        let page = videoUrl(input.bvid, input.part);
+        let headers = requestHeaders(page);
+        // For players that honour a static Range header from the source.
+        headers.Range = "bytes=0-";
+        let result;
+        if (input.mode === "mp4") {
+            let playback = getPlaybackMp4(input.bvid, input.cid, input.part);
+            let durl = playback.durl || [];
+            let url = durl.length === 1 ? dashUrl({ baseUrl: durl[0].url, backupUrl: durl[0].backup_url }) : "";
+            if (!url) return Response.error("Luồng MP4 không còn khả dụng. Hãy làm mới và chọn lại nguồn phát.");
+            result = {
+                type: "native",
+                host: page,
+                headers: headers,
+                data: url,
+                mimeType: "video/mp4"
+            };
+        } else {
+            let playback = getPlayback(input.bvid, input.cid, input.quality, input.part);
+            let pair = dashPair(playback, input.quality);
+            result = {
+                type: "native",
+                host: page,
+                headers: headers,
+                data: dashUrl(pair.video),
+                mimeType: "video/mp4",
+                audios: [{
+                    data: dashUrl(pair.audio),
+                    type: "audio/mp4",
+                    label: "AAC",
+                    language: "und",
+                    headers: headers
+                }]
+            };
+        }
         result.subtitles = fetchSubtitles(input.bvid, input.cid, input.part);
         result.danmaku = fetchDanmaku(input.bvid, input.cid, input.part);
         reportOpenedHistory(video, part, input);

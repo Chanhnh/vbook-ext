@@ -1,6 +1,39 @@
 function dashUrl(stream) {
-    let url = String(stream.baseUrl || stream.base_url || "");
-    return /^https?:\/\//i.test(url) ? url : "";
+    // CDN mirrors selectable in plugin config; the signed query is not bound
+    // to the host, so rewriting the hostname to the selected mirror is safe.
+    // The "Không dùng CDN" default (or any unknown value) keeps the original host.
+    let hosts = [
+        "upos-sz-mirrorali.bilivideo.com",
+        "upos-sz-mirrorcos.bilivideo.com",
+        "upos-sz-mirrorhw.bilivideo.com",
+        "upos-hz-mirrorakam.akamaized.net",
+        "upos-sz-mirroraliov.bilivideo.com",
+        "upos-sz-mirrorcosov.bilivideo.com",
+        "upos-tf-all-hw.bilivideo.com",
+        "upos-tf-all-tx.bilivideo.com"
+    ];
+    let selected = "Không dùng CDN";
+    try {
+        selected = String(CDN).trim();
+    } catch (error) {
+    }
+    let candidates = [];
+    let base = String(stream.baseUrl || stream.base_url || "");
+    if (/^https?:\/\//i.test(base)) candidates.push(base);
+    let backups = stream.backupUrl || stream.backup_url || [];
+    if (typeof backups === "string") backups = [backups];
+    for (let i = 0; i < backups.length; i++) {
+        let url = String(backups[i] || "");
+        if (/^https?:\/\//i.test(url)) candidates.push(url);
+    }
+    if (!candidates.length) return "";
+    if (hosts.indexOf(selected) < 0) return candidates[0];
+    let wanted = selected.toLowerCase();
+    for (let i = 0; i < candidates.length; i++) {
+        let host = candidates[i].match(/^https?:\/\/([^\/:?#]+)/i);
+        if (host && host[1].toLowerCase() === wanted) return candidates[i];
+    }
+    return candidates[0].replace(/^([a-z][a-z0-9+.-]*):\/\/[^\/:?#]+/i, "$1://" + selected);
 }
 
 function dashStreams(playback) {
@@ -55,5 +88,5 @@ function dashTitle(playback, quality) {
             break;
         }
     }
-    return "DASH " + label;
+    return label + " DASH";
 }

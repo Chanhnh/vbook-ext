@@ -112,7 +112,7 @@
       "name": "Bilibili CN",
       "author": "Chanhnh",
       "path": "https://raw.githubusercontent.com/Chanhnh/vbook-ext/next/bilibili/plugin.zip",
-      "version": 2,
+      "version": 3,
       "source": "https://www.bilibili.com",
       "icon": "https://raw.githubusercontent.com/Chanhnh/vbook-ext/next/bilibili/icon.png",
       "description": "Cần đăng nhập hoặc nhập cookie nguồn trong vBook. Video công khai, chất lượng theo quyền tài khoản và phụ đề khi có. Không hỗ trợ Bangumi hoặc video trả phí.",

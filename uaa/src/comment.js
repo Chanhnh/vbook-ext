@@ -1,5 +1,11 @@
 load('config.js');
 
+function descOf(timeText, awesome) {
+    let s = timeText || "";
+    if (Number(awesome || 0) > 0) s += "    •   " + awesome + "❤️";
+    return s;
+}
+
 function execute(url, page) {
     if (!page) page = 1
     url = url.replace(/^(?:https?:\/\/)?(?:[^@\n]+@)?(?:www\.)?([^:\/\n?]+)/img, BASE_URL);
@@ -22,11 +28,11 @@ function execute(url, page) {
             // Chỉ load replies khi lave khác 0
             if (Number(cmt.lave || 0) > 0) {
                 let replyUrl =
-                    "https://www.uaa.com/api/novel/app/novel/subcomments?parentId=" + cmt.id + "&lave=" + cmt.lave;
+                    BASE_URL + "/api/novel/web/novel/subcomments?parentId=" + cmt.id + "&lave=" + cmt.lave;
 
                 let replyResponse = fetch(replyUrl, {
                     headers: {
-                        "User-Agent": UserAgent.android()
+                        "user-agent": UserAgent.system()
                     }
                 });
 
@@ -41,7 +47,7 @@ function execute(url, page) {
                             name: r.nickName + " ► " + r.replyNickName,
                             avatar: r.avatar,
                             content: r.content,
-                            description: r.createTimeFormat + "    •   " + r.awesome + "❤️",
+                            description: descOf(r.createTimeFormat, r.awesome),
                             replies: []
                         };
                     });
@@ -52,7 +58,7 @@ function execute(url, page) {
                 name: cmt.nickName,
                 avatar: cmt.avatar,
                 content: score + "<br>" + cmt.content,
-                description: cmt.createTimeFormat + "    •   " + cmt.awesome + "❤️",
+                description: descOf(cmt.createTimeFormat, cmt.awesome),
                 replies: replies
             });
         });

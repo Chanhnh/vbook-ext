@@ -135,6 +135,12 @@ function getPlayback(bvid, cid, quality, part) {
     }, videoUrl(bvid, part));
 }
 
+function getPlaybackMp4(bvid, cid, part) {
+    return requestJson("/x/player/playurl", {
+        bvid: bvid, cid: String(cid), qn: "80", fnval: "0", fnver: "0", fourk: "1"
+    }, videoUrl(bvid, part));
+}
+
 function imageUrl(url) {
     url = String(url || "");
     if (url.indexOf("//") === 0) url = "https:" + url;

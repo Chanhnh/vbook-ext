@@ -2,7 +2,7 @@
   "metadata": {
     "name": "Bilibili CN",
     "author": "Chanhnh",
-    "version": 2,
+    "version": 3,
     "source": "https://www.bilibili.com",
     "description": "Cần đăng nhập hoặc nhập cookie nguồn trong vBook. Video công khai, chất lượng theo quyền tài khoản và phụ đề khi có. Không hỗ trợ Bangumi hoặc video trả phí.",
     "locale": "zh-CN",
@@ -19,12 +19,35 @@
     "chap": "chap.js",
     "track": "track.js"
   },
+  "actions": {
+    "test_cdn": {
+      "name": "Test CDN",
+      "description": "Đo khả năng không cần Range và tốc độ của 8 CDN Bilibili",
+      "script": "test_cdn.js"
+    }
+  },
   "config": {
     "DOMAIN": {
       "title": "Domain",
       "default": "https://www.bilibili.com",
       "mode": "select",
       "values": ["https://www.bilibili.com", "https://bilibili.com"]
+    },
+    "CDN": {
+      "title": "CDN phát",
+      "default": "Không dùng CDN",
+      "mode": "select",
+      "values": [
+        "Không dùng CDN",
+        "upos-sz-mirrorali.bilivideo.com",
+        "upos-sz-mirrorcos.bilivideo.com",
+        "upos-sz-mirrorhw.bilivideo.com",
+        "upos-hz-mirrorakam.akamaized.net",
+        "upos-sz-mirroraliov.bilivideo.com",
+        "upos-sz-mirrorcosov.bilivideo.com",
+        "upos-tf-all-hw.bilivideo.com",
+        "upos-tf-all-tx.bilivideo.com"
+      ]
     },
     "REPORT_HISTORY": {
       "title": "Ghi lịch sử đã mở lên Bilibili",
