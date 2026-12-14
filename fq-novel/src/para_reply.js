@@ -31,7 +31,7 @@ function execute(input, next) {
 
         if (!commentId) return Response.error("Thiếu comment_id");
 
-        var query = "aid=1967" + (deviceId ? "&device_id=" + encodeURIComponent(deviceId) : "") + "&version_code=65132&device_platform=android&version_name=6.5.1.32";
+        var query = "aid=1967" + (deviceId ? "&device_id=" + encodeURIComponent(deviceId) : "") + "&version_code=73733&device_platform=android&version_name=7.3.7.33";
         var url = "https://api5-normal-sinfonlineb.fqnovel.com/novel/commentapi/reply/list/" + encodeURIComponent(commentId) + "/v1/?" + query;
         var body = {
             "aid": 1967,
@@ -50,7 +50,7 @@ function execute(input, next) {
         };
 
         var serialized = JSON.stringify(body);
-        var headers = fqSignHeaders(url, serialized);
+        var headers = fqSignHeaders(url, { device_id: deviceId }, Date.now());
         headers["User-Agent"] = "com.dragon.read";
         headers["Content-Type"] = "application/json; charset=utf-8";
 

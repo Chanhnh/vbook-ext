@@ -35,20 +35,6 @@ function fqDetailTags(names, tagBook) {
     return out;
 }
 
-function fqDetailCategoryNames(page) {
-    var names = [];
-    var raw = page.categoryV2;
-    var list = raw;
-    if (typeof raw === "string") list = fqParseJson(raw);
-    if (list && list.length) {
-        var i;
-        for (i = 0; i < list.length; i++) {
-            if (list[i] && list[i].Name) names.push(String(list[i].Name));
-        }
-    }
-    return names;
-}
-
 function fqDetailSplitTags(value) {
     var text = String(value || "");
     if (!text) return [];
@@ -95,27 +81,6 @@ function fqDetailResult(book, bookId, tagBook) {
     };
 }
 
-function fqDetailFromPage(page, bookId, tagBook) {
-    var ongoing = String(page.creationStatus) === "1";
-    if (page.creationStatus === undefined || page.creationStatus === null) {
-        ongoing = String(page.status) !== "2";
-    }
-    return fqDetailResult({
-        name: String(page.bookName || ""),
-        author: String(page.author || ""),
-        cover: String(page.thumbUrl || "").replace(/\\u002[fF]/g, "/"),
-        description: String(page.abstract || ""),
-        chapterCount: page.chapterTotal ? String(page.chapterTotal) : "",
-        score: "",
-        wordCount: page.wordNumber ? String(page.wordNumber) : "",
-        readCount: page.readCount ? String(page.readCount) : "",
-        updateTime: page.lastPublishTime ? String(page.lastPublishTime) : "",
-        latestChapter: String(page.lastChapterTitle || ""),
-        tagNames: fqDetailCategoryNames(page),
-        ongoing: ongoing
-    }, bookId, tagBook);
-}
-
 function fqDetailFromApi(book, bookId) {
     if (!fqIsComicBook(book)) {
         throw fqError("NOT_COMIC", "Liên kết này là truyện chữ, không phải truyện tranh.");
@@ -144,34 +109,12 @@ function fqDetailFromApi(book, bookId) {
 }
 
 function execute(url) {
-    var bookId = fqComicBookId(url);
-    if (!bookId) return Response.error("Không tìm thấy book_id trong liên kết Fanqie.");
-
-    // App API first: one request with score, word count and category_schema.
     try {
+        var bookId = fqComicBookId(url);
+        if (!bookId) return Response.error("Không tìm thấy book_id trong liên kết Fanqie.");
         var book = fqBookDetail(fqResolveDevice(), bookId);
         return Response.success(fqDetailFromApi(book, bookId));
     } catch (e) {
-        if (e && e.code === "NOT_COMIC") return Response.error(fqErrorMessage(e));
+        return Response.error(fqErrorMessage(e));
     }
-
-    var state = null;
-    try {
-        var pageUrl = fqWebBase() + "/page/" + bookId;
-        var response = fetch(pageUrl, {
-            headers: { "User-Agent": UserAgent.chrome() }
-        });
-        if (response.ok) state = fqParsePageState(response.text());
-    } catch (e) {
-        state = null;
-    }
-
-    var page = state && state.page ? state.page : null;
-    if (page && page.bookName) {
-        if (String(page.genre) === "0" && String(page.platform) === "2") {
-            return Response.error("Liên kết này là truyện chữ, không phải truyện tranh.");
-        }
-        return Response.success(fqDetailFromPage(page, bookId, null));
-    }
-    return Response.error("Không lấy được thông tin truyện từ Fanqie.");
 }

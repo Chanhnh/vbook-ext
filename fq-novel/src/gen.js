@@ -1,56 +1,149 @@
 load('config.js');
-function execute(url, page) {
-    if (!page) page = 1
-    url = url.replace("{{page}}", (page - 1));
-    let response = fetch(url);
-    if (response.ok) {
-        let doc = response.json();
-        let rows = doc.book_list || doc.data.list || doc.data.publication_list || doc.data.book_list
-        const data = [];
-        rows.forEach(e => {
-            data.push({
-                name: r_content(e.book_name || e.bookName),
-                author: r_content(e.author),
-                link: config_host + "/page/" + (e.book_id || e.bookId),
-                cover: replaceCover(e.thumb_url || e.thumbUri),
-                description: r_content(e.abstract || e.author),
-                host: config_host
-            })
-        });
-        let next = (parseInt(page, 10) + 1).toString();
-        return Response.success(data, next);
-    }
-    return null;
+load('crypto.js');
+load('fq-crypto.js');
+load('fq-api.js');
+
+// Suffix cố định của cell xếp hạng trong bookmall (đối chiếu book source chaogei):
+// category_ids/category_names là 16 mục đầu của bộ lọc cell xếp hạng (id 0 = 全部).
+var FQ_RANK_QS = "&category_id=0" +
+    "&category_ids=" + encodeURIComponent("0,37,19,1,3,7,5,36,452,511,522,259,262,8,257,1079") +
+    "&category_names=" + encodeURIComponent("全部,穿越,系统,都市,现代言情,玄幻,古代言情,重生,架空,东方玄幻,打脸,奇幻仙侠,都市脑洞,科幻末世,玄幻脑洞,衍生") +
+    "&cell_gender=2&cell_id=7098235271900037133&genre_type=0";
+
+function fqGenIsBook(obj) {
+    return obj && typeof obj === "object" && fqIsNumericId(obj.book_id) && obj.book_name;
 }
 
-const CODE_ST = 58344;
-const CODE_ED = 58715;
-charset = ['体', 'y', '十', '现', '快', '便', '话', '却', '月', '物', '水', '的', '放', '知', '爱', '万', '', '表', '风', '理', 'O', '老', '也', 'p', '常', '克', '平', '几', '最', '主', '她', 's', '将', '法', '情', 'o', '光', 'a', '我', '呢', 'J', '员', '太', '每', '望', '受', '教', 'w', '利', '军', '已', 'U', '人', '如', '变', '得', '要', '少', '斯', '门', '电', 'm', '男', '没', 'A', 'K', '国', '时', '中', '走', '么', '何', '口', '小', '向', '问', '轻', 'T', 'd', '神', '下', '间', '车', 'f', 'G', '度', 'D', '又', '大', '面', '远', '就', '写', 'j', '给', '通', '起', '实', 'E', '', '它', '去', 'S', '到', '道', '数', '吃', '们', '加', 'P', '是', '无', '把', '事', '西', '多', '界', '', '发', '新', '外', '活', '解', '孩', '只', '作', '前', 'Y', '尔', '经', '', 'u', '心', '告', '父', '等', 'Q', '民', '全', '这', '9', '果', '安', '', 'i', '母', '8', 'r', '说', '任', '先', '和', '地', 'C', '张', '战', '场', 'g', '像', 'c', 'q', '你', '使', '', '样', '总', '目', 'x', '性', '处', '音', '头', '', '应', '乐', '关', '能', '花', 'l', '当', '名', '手', '4', '重', '字', '声', '力', '友', '然', '生', '代', '内', '里', '本', '回', '真', '入', '师', '象', '', '0', '点', 'R', '亲', 'V', '种', '动', '英', '命', 'Z', 'h', 'X', '做', '特', '边', '高', '有', 'B', '为', '期', '自', '年', '马', '认', '出', '接', '至', 'H', '正', '方', '感', '所', '明', '者', '稜', 'F', '住', '学', '还', '分', '意', '更', '其', 'n', '但', '比', '觉', '以', '由', '死', '家', '让', '失', '士', 'L', '2', 'I', '金', '叫', '身', '报', '听', 'W', '再', '原', '山', '海', '白', '很', '见', '5', '直', '位', '第', '工', '个', '开', '岁', '好', '用', '都', '于', '可', '同', '3', '次', '四', '', '日', '信', '与', '女', '笑', '满', '并', '部', '什', '不', '从', '或', '机', '此', '', '了', '记', '三', 'e', '些', 'b', 'N', '夫', '会', '才', '儿', '眼', '两', '美', '被', '一', '公', '来', '立', 'z', '长', '对', '己', '看', 'k', '许', '因', '相', '色', '后', '往', '打', '结', '格', '过', '世', '气', '7', '子', '条', '在', '书', '之', '定', 'v', '拉', '成', '进', '带', '着', '东', '上', '想', '天', '他', '妈', '1', '文', '而', '路', '那', '别', '德', '6', 'M', 't', '行', '候', '难'];
-
-function interpreter(cc) {
-    let bias = cc - CODE_ST;
-    if (bias < 0 || bias >= charset.length || charset[bias] === '?') {
-        return String.fromCharCode(cc);
+function fqGenCollect(node, out, seen) {
+    if (!node || typeof node !== "object") return;
+    var isArr = Object.prototype.toString.call(node) === "[object Array]";
+    if (isArr) {
+        for (var i = 0; i < node.length; i++) fqGenCollect(node[i], out, seen);
+        return;
     }
-    return charset[bias];
-}
-
-function r_content(content) {
-    let newText = '';
-    try {
-        for (var text of content) {
-            let len = text.length;
-            for (var ind = 0; ind < len; ind++) {
-                let cc = text.charCodeAt(ind);
-                var ch = text.charAt(ind);
-                if (cc >= CODE_ST && cc <= CODE_ED) {
-                    ch = interpreter(cc);
-                }
-                newText += ch;
-            }
+    if (fqGenIsBook(node)) {
+        var id = String(node.book_id);
+        if (!seen[id]) {
+            seen[id] = true;
+            out.push(node);
         }
-    } catch (err) {
-        console.log(err);
     }
-    return newText;
-};
+    for (var k in node) {
+        if (Object.prototype.hasOwnProperty.call(node, k)) fqGenCollect(node[k], out, seen);
+    }
+}
+
+function fqGenMap(book) {
+    var parts = [];
+    if (book.category) parts.push(String(book.category));
+    if (book.score !== undefined && book.score !== null && book.score !== "" && Number(book.score) > 0) parts.push(String(book.score) + "分");
+    var cover = String(book.thumb_url || "").trim();
+    if (cover.indexOf("//") === 0) cover = "https:" + cover;
+    return {
+        name: book.book_name,
+        link: config_host + "/page/" + String(book.book_id),
+        cover: cover,
+        description: book.abstract || book.author || "",
+        tag: parts.join(" · "),
+        host: config_host
+    };
+}
+
+function fqGenFetch(reqUrl, device, tsMs) {
+    var response = fetch(reqUrl, { headers: fqAppHeaders(reqUrl, device, tsMs), timeout: 30000 });
+    if (!response.ok) throw fqError("HTTP", "HTTP " + response.status);
+    var json = fqParseJson(response.text());
+    if (!json || json.code !== 0) {
+        throw fqError("API", "Fanqie báo lỗi: " + ((json && json.message) || "không có dữ liệu"));
+    }
+    return json;
+}
+
+function fqGenParseToken(page) {
+    if (!page || page === "1") return { pageNum: 1, seen: [] };
+    var token = fqParseJson(page);
+    if (token && token.p) {
+        return { pageNum: parseInt(token.p, 10) || 1, seen: token.seen || [] };
+    }
+    var n = parseInt(page, 10);
+    return { pageNum: isNaN(n) ? 1 : n, seen: [] };
+}
+
+function fqGenFetchPage(device, input, pageNum) {
+    var tsMs = Date.now();
+    var reqUrl;
+    var all = [];
+    var seen = {};
+    if (String(input || "").indexOf("rank:") === 0) {
+        var algo = String(input).substring(5);
+        reqUrl = FQ_HOST + "/reading/bookapi/bookmall/cell/change/v1/?algo_type=" + encodeURIComponent(algo) + FQ_RANK_QS +
+            "&offset=" + ((pageNum - 1) * 15) + "&limit=15&book_type=0&" + fqCommonQuery(device, tsMs, null);
+        var rankJson = fqGenFetch(reqUrl, device, tsMs);
+        fqGenCollect(rankJson.data, all, seen);
+        // has_more/next_offset của rank không đáng tin (has_more=false ngay từ trang 2
+        // dù vẫn còn sách — đã kiểm chứng live) nên chỉ dựa vào việc trang có sách hay không.
+        return { books: all, hasMore: all.length > 0 };
+    }
+    reqUrl = FQ_HOST + "/reading/bookapi/new_category/landing/v?" + fqCommonQuery(device, tsMs, [
+        ["category_id", String(input || "1")],
+        ["offset", String((pageNum - 1) * 20)],
+        ["limit", "20"]
+    ]);
+    var landJson = fqGenFetch(reqUrl, device, tsMs);
+    var rawCount = 0;
+    if (landJson.data && landJson.data.book_info && landJson.data.book_info.length) {
+        rawCount = landJson.data.book_info.length;
+        fqGenCollect(landJson.data.book_info, all, seen);
+    } else {
+        fqGenCollect(landJson.data, all, seen);
+        rawCount = all.length;
+    }
+    var hasMore;
+    if (landJson.data && landJson.data.has_more === true) hasMore = true;
+    else if (landJson.data && landJson.data.has_more === false) hasMore = false;
+    else hasMore = rawCount >= 20;
+    return { books: all, hasMore: hasMore };
+}
+
+function execute(input, page) {
+    try {
+        var device = fqResolveDevice();
+        // Landing/rank là feed khuyến nghị xáo trộn theo request nên các trang
+        // trùng nhau nhiều (đã kiểm chứng live): mang theo danh sách đã hiển thị
+        // trong token để lọc trùng, và tự lấy trang kế nếu trang hiện tại bị lọc hết.
+        var state = fqGenParseToken(page);
+        var pageNum = state.pageNum;
+        if (pageNum < 1) pageNum = 1;
+        var seenMap = {};
+        var seenList = [];
+        var i;
+        for (i = 0; i < state.seen.length; i++) {
+            seenMap[String(state.seen[i])] = true;
+            seenList.push(String(state.seen[i]));
+        }
+        var books = [];
+        var hasMore = false;
+        for (var attempt = 0; attempt < 3; attempt++) {
+            var fetched = fqGenFetchPage(device, input, pageNum);
+            hasMore = fetched.hasMore;
+            for (i = 0; i < fetched.books.length; i++) {
+                var fid = String(fetched.books[i].book_id);
+                if (seenMap[fid]) continue;
+                seenMap[fid] = true;
+                seenList.push(fid);
+                books.push(fetched.books[i]);
+            }
+            if (books.length >= 10 || !hasMore) break;
+            pageNum++;
+        }
+        var next = "";
+        if (hasMore) {
+            next = JSON.stringify({ p: pageNum + 1, seen: seenList.slice(-120) });
+        }
+        var out = [];
+        for (i = 0; i < books.length; i++) out.push(fqGenMap(books[i]));
+        return Response.success(out, next);
+    } catch (e) {
+        return Response.error(fqErrorMessage(e));
+    }
+}

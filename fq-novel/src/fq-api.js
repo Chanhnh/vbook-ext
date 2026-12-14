@@ -1,24 +1,9 @@
 // Fanqie app API: device registration, key registration, chapter fetch/decrypt.
 
-// Device persona cố định (khớp hồ sơ đăng ký của app Fanqie 6.5.1.32 đã kiểm chứng live).
-// Không còn cấu hình thủ công: đăng ký và đổi device diễn ra tự động trong luồng đọc.
-var FQ_DEVICE_TYPE = "MI 12";
-var FQ_DEVICE_BRAND = "Xiaomi";
-var FQ_APP_VERSION_CODE = "65132";
-var FQ_APP_VERSION_NAME = "6.5.1.32";
-var FQ_APP_CHANNEL = "xiaomi_1967_64";
-var FQ_DEVICE_UA = "com.dragon.read/65132 (Linux; U; Android 10; zh_CN; MI 12; Build/MMB29M; Cronet/TTNetVersion:9ac8d95c 2024-11-25 QuicVersion:3f326df4 2024-11-14)";
-
-var FQ_READING_BASE = "https://reading.snssdk.com";
+// Một device duy nhất cho mọi luồng (template 7.3.7.33, xem khối hằng FQ_* cho luồng reading ở cuối file):
+// đăng ký và đổi device diễn ra tự động, không cần cấu hình thủ công.
 var FQ_API_BASE = "https://api5-normal-sinfonlineb.fqnovel.com";
-var FQ_DEVICE_REGISTER_URL = "https://log.snssdk.com/service/2/device_register/";
-var FQ_APP_ALERT_URL = "https://ichannel.snssdk.com/service/2/app_alert_check/";
-var FQ_PRIVILEGE_URL = "https://api5-normal-sinfonlinea.fqnovel.com/reading/user/privilege/add/v/";
 var FQ_SHARED_KEY = fqHexDecode("ac25c67ddd8f38c1b37a2348828e222e");
-var FQ_FIXED_STRING = fqB64Decode("TdTC5rgxYgkOUrPHpnM7pByyRiuCmrWKGWs521cXdST0m69/COjWjSanLjfBqVovHwWlGJKu8pSXMrYqOKrdWA==");
-
-var FQ_DEVICE_STORE = "fqweb_device_v1";
-var FQ_KEY_STORE = "fqweb_key_v1";
 
 function fqError(code, message) {
     var err = new Error(message);
@@ -61,57 +46,6 @@ function fqParseJson(text) {
 
 function fqIsNumericId(value) {
     return /^\d+$/.test(String(value || ""));
-}
-
-function fqLoadGeneratedDevice() {
-    var data = fqParseJson(fqStorageGet(FQ_DEVICE_STORE));
-    if (!data) return null;
-    if (!fqIsNumericId(data.device_id) || !fqIsNumericId(data.install_id)) {
-        fqStorageRemove(FQ_DEVICE_STORE);
-        return null;
-    }
-    return {
-        device_id: String(data.device_id),
-        install_id: String(data.install_id),
-        device_type: String(data.device_type || FQ_DEVICE_TYPE),
-        device_brand: String(data.device_brand || FQ_DEVICE_BRAND),
-        source: "registered"
-    };
-}
-
-function fqSaveGeneratedDevice(device) {
-    fqStorageSet(FQ_DEVICE_STORE, JSON.stringify({
-        device_id: String(device.device_id),
-        install_id: String(device.install_id),
-        device_type: String(device.device_type || FQ_DEVICE_TYPE),
-        device_brand: String(device.device_brand || FQ_DEVICE_BRAND)
-    }));
-}
-
-function fqResolveDevice() {
-    var generated = fqLoadGeneratedDevice();
-    if (generated && generated.device_type === FQ_DEVICE_TYPE) return generated;
-    if (generated) fqStorageRemove(FQ_DEVICE_STORE); // persona cũ không còn được server cấp nội dung
-    return fqRegisterAndSaveDevice().device;
-}
-
-function fqLoadCachedKey() {
-    var data = fqParseJson(fqStorageGet(FQ_KEY_STORE));
-    if (!data || !data.key || !data.device_id || !data.install_id) return null;
-    return data;
-}
-
-function fqSaveCachedKey(device, keyInfo) {
-    fqStorageSet(FQ_KEY_STORE, JSON.stringify({
-        device_id: String(device.device_id),
-        install_id: String(device.install_id),
-        key: fqB64Encode(keyInfo.key),
-        keyver: String(keyInfo.keyver)
-    }));
-}
-
-function fqClearCachedKey() {
-    fqStorageRemove(FQ_KEY_STORE);
 }
 
 function fqBuildQuery(pairs) {
@@ -162,323 +96,8 @@ function fqDeviceIdBytesLE(deviceId) {
     return out;
 }
 
-function fqRegisterKey(device) {
-    // Khớp template của app: plaintext là device_id dạng u128le (8 byte giá trị + 8 byte 0),
-    // query dùng version 6.1.5.32. Response data.key = IV || AES-CBC(shared, IV, khóa chương 16 byte).
-    var query = fqBuildQuery([
-        ["aid", "1967"],
-        ["app_name", "novelapp"],
-        ["channel", "0"],
-        ["device_id", device.device_id],
-        ["device_platform", "android"],
-        ["iid", device.install_id],
-        ["os_version", "0"],
-        ["version_code", "6.1.5.32"],
-        ["version_name", "6.1.5.32"]
-    ]);
-    var url = FQ_READING_BASE + "/reading/crypt/registerkey?" + query;
-    var iv = fqRandomBytes(16);
-    var plain16 = fqConcat(fqDeviceIdBytesLE(device.device_id), new Uint8Array(8));
-    var encrypted = fqAesEncrypt(FQ_SHARED_KEY, iv, plain16);
-    var body = JSON.stringify({ content: fqB64Encode(fqConcat(iv, encrypted)) });
-    var headers = fqSignHeaders(url, body);
-    headers = fqMergeHeaders(headers, {
-        "User-Agent": "com.dragon.read",
-        "Content-Type": "application/json; charset=utf-8"
-    });
-    var response = fetch(url, {
-        method: "POST",
-        headers: headers,
-        body: body,
-        timeout: 30000
-    });
-    if (!response.ok) throw fqError("HTTP", "registerkey HTTP " + response.status);
-    var text = response.text();
-    var json = fqParseJson(text);
-    if (!json || !json.data || !json.data.key) {
-        throw fqError("KEY", "registerkey không trả về key: " + String(text).substring(0, 200));
-    }
-    var buf = fqB64Decode(json.data.key);
-    if (buf.length < 17) throw fqError("KEY", "registerkey trả về key không hợp lệ.");
-    var key = fqAesDecrypt(FQ_SHARED_KEY, buf.subarray(0, 16), buf.subarray(16));
-    return { key: key, keyver: String(json.data.keyver || "") };
-}
-
-function fqGetKey(device) {
-    var cached = fqLoadCachedKey();
-    if (cached && String(cached.device_id) === String(device.device_id) && String(cached.install_id) === String(device.install_id)) {
-        try {
-            return { key: fqB64Decode(cached.key), keyver: String(cached.keyver || "") };
-        } catch (e) {
-            fqClearCachedKey();
-        }
-    }
-    var keyInfo = fqRegisterKey(device);
-    fqSaveCachedKey(device, keyInfo);
-    return keyInfo;
-}
-
-function fqRandomAlnum(n) {
-    var chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    var bytes = fqRandomBytes(n);
-    var out = "";
-    for (var i = 0; i < n; i++) out += chars.charAt(bytes[i] % chars.length);
-    return out;
-}
-
-function fqRandomMac() {
-    var parts = [];
-    var bytes = fqRandomBytes(6);
-    for (var i = 0; i < 6; i++) {
-        var h = bytes[i].toString(16).toUpperCase();
-        parts.push(h.length === 1 ? "0" + h : h);
-    }
-    return parts.join(":");
-}
-
-// Body đăng ký device khớp template app 6.5.1.32 (đã giải mã từ luồng đăng ký thật của core).
-function fqDeviceRegisterBody(device, cdid, openudid, now) {
-    return {
-        magic_tag: "ss_app_log",
-        header: {
-            display_name: "番茄小说",
-            aid: 1967,
-            app_version: FQ_APP_VERSION_NAME,
-            carrier: "CHINA MOBILE",
-            channel: FQ_APP_CHANNEL,
-            clientudid: fqUuid(),
-            cpu_abi: "arm64-v8a",
-            density_dpi: "560",
-            device_brand: device.device_brand,
-            device_category: "phone",
-            device_manufacturer: "Google",
-            device_model: device.device_type,
-            display_density: "mdpi",
-            language: "zh",
-            mac: fqRandomMac(),
-            manifest_version_code: FQ_APP_VERSION_CODE,
-            mcc_mnc: "46007",
-            not_request_sender: 0,
-            openudid: openudid,
-            os: "Android",
-            os_api: "29",
-            os_version: "10",
-            package: "com.dragon.read",
-            region: "CN",
-            release_build: fqUuid(),
-            resolution: "1440x2392",
-            rom: "EMUI-" + fqRandomAlnum(13),
-            rom_version: "BQ",
-            sdk_target_version: 29,
-            sdk_version: "v04.04.05-ov-android",
-            sig_hash: "688d37e87cba69e752a4af0c252093fa",
-            sim_region: "cn",
-            sim_serial_number: [],
-            timezone: 8,
-            tz_name: "Asia/Shanghai",
-            tz_offset: 28800,
-            update_version_code: FQ_APP_VERSION_CODE,
-            version_code: FQ_APP_VERSION_CODE,
-            access: "wifi",
-            device_platform: "android",
-            cdid: cdid
-        },
-        _gen_time: now
-    };
-}
-
-function fqRegisterDevice() {
-    var device = {
-        device_id: "",
-        install_id: "",
-        device_type: FQ_DEVICE_TYPE,
-        device_brand: FQ_DEVICE_BRAND
-    };
-    var now = Date.now();
-    var ts = String(Math.floor(now / 1000));
-    var cdid = fqUuid();
-    var openudid = fqRandomHex(16);
-    var body = fqDeviceRegisterBody(device, cdid, openudid, now);
-    var encrypted = fqEncryptTT(fqUtf8Encode(JSON.stringify(body)));
-    var query = fqBuildQuery([
-        ["_rticket", String(now)],
-        ["ac", "wifi"],
-        ["aid", "1967"],
-        ["appTheme", "light"],
-        ["app_name", "novel"],
-        ["app_type", "normal"],
-        ["cdid", cdid],
-        ["channel", FQ_APP_CHANNEL],
-        ["cpu_support64", "true"],
-        ["device_brand", device.device_brand],
-        ["device_platform", "android"],
-        ["device_type", device.device_type],
-        ["dpi", "560"],
-        ["host_abi", "arm64-v8a"],
-        ["is_android_pad", "0"],
-        ["language", "zh"],
-        ["manifest_version_code", FQ_APP_VERSION_CODE],
-        ["mcc_mnc", "46007"],
-        ["minor_status", "0"],
-        ["need_personal_recommend", "1"],
-        ["openudid", openudid],
-        ["os", "android"],
-        ["os_api", "29"],
-        ["os_version", "10"],
-        ["package", "com.dragon.read"],
-        ["resolution", "1440*2392"],
-        ["ssmix", "a"],
-        ["ts", ts],
-        ["tt_data", "a"],
-        ["update_version_code", FQ_APP_VERSION_CODE],
-        ["version_code", FQ_APP_VERSION_CODE],
-        ["version_name", FQ_APP_VERSION_NAME]
-    ]);
-    var url = FQ_DEVICE_REGISTER_URL + "?" + query;
-    var blob;
-    try {
-        blob = Blob.fromBase64(fqB64Encode(encrypted), "application/octet-stream;tt-data=a");
-    } catch (e) {
-        throw fqError("REGISTER", "Không tạo được Blob nhị phân: " + (e && e.message ? e.message : e));
-    }
-    var response = fetch(url, {
-        method: "POST",
-        headers: {
-            "User-Agent": FQ_DEVICE_UA,
-            "Content-Type": "application/octet-stream;tt-data=a",
-            "Accept-Encoding": "gzip"
-        },
-        body: blob,
-        timeout: 30000
-    });
-    if (!response.ok) throw fqError("HTTP", "device_register HTTP " + response.status);
-    var text = response.text();
-    var json = fqParseJson(text);
-    if (!json || !json.device_id_str || !json.install_id_str) {
-        throw fqError("REGISTER", "device_register không trả về device_id/install_id: " + String(text).substring(0, 200));
-    }
-    return {
-        device_id: String(json.device_id_str),
-        install_id: String(json.install_id_str),
-        device_type: device.device_type,
-        device_brand: device.device_brand,
-        source: "registered",
-        _cdid: cdid,
-        _openudid: openudid
-    };
-}
-
-// Hai bước warm-up của app sau khi đăng ký device. Không bắt buộc: lỗi ở đây không làm hỏng đăng ký.
-function fqAppAlertCheck(device) {
-    try {
-        if (!device._cdid) return false;
-        var now = Date.now();
-        var query = fqBuildQuery([
-            ["_rticket", String(now)], ["ac", "wifi"], ["aid", "1967"], ["appTheme", "light"],
-            ["app_name", "novel"], ["app_type", "normal"], ["cdid", device._cdid], ["channel", FQ_APP_CHANNEL],
-            ["cpu_support64", "true"], ["device_brand", device.device_brand], ["device_id", device.device_id],
-            ["device_platform", "android"], ["device_type", device.device_type], ["dpi", "560"],
-            ["host_abi", "arm64-v8a"], ["iid", device.install_id], ["is_android_pad", "0"],
-            ["language", "zh"], ["manifest_version_code", FQ_APP_VERSION_CODE], ["mcc_mnc", "46007"],
-            ["minor_status", "0"], ["need_personal_recommend", "1"], ["openudid", device._openudid],
-            ["os", "android"], ["os_api", "29"], ["os_version", "10"], ["package", "com.dragon.read"],
-            ["resolution", "1440*2392"], ["ssmix", "a"], ["ts", String(Math.floor(now / 1000))], ["tt_data", "a"],
-            ["update_version_code", FQ_APP_VERSION_CODE], ["version_code", FQ_APP_VERSION_CODE], ["version_name", FQ_APP_VERSION_NAME]
-        ]);
-        var url = FQ_APP_ALERT_URL + "?" + query;
-        var headers = fqSignHeaders(url);
-        headers = fqMergeHeaders(headers, {
-            "User-Agent": FQ_DEVICE_UA,
-            "Content-Type": "application/octet-stream;tt-data=a",
-            "log-encode-type": "gzip",
-            "x-tt-request-tag": "t=0;n=1",
-            "sdk-version": "2",
-            "passport-sdk-version": FQ_APP_VERSION_CODE,
-            "x-vc-bdturing-sdk-version": "3.7.4.cn"
-        });
-        var response = fetch(url, { headers: headers, timeout: 10000 });
-        return !!response.ok;
-    } catch (e) {
-        return false;
-    }
-}
-
-function fqPrivilegeAdd(device) {
-    try {
-        var query = fqBuildQuery([
-            ["aid", "1967"], ["app_name", "novelapp"], ["channel", "0"],
-            ["device_id", device.device_id], ["device_platform", "android"],
-            ["device_type", device.device_type], ["iid", device.install_id],
-            ["manifest_version_code", "61532"], ["os_version", "0"],
-            ["update_version_code", "61532"], ["version_code", "61532"], ["version_name", "6.1.5.32"]
-        ]);
-        var body = JSON.stringify({
-            add_count_daily: 0, amount: 2592000, from: 8,
-            privilege_id: 7210376203117531962, unique_key: String(Date.now())
-        });
-        var response = fetch(FQ_PRIVILEGE_URL + "?" + query, {
-            method: "POST",
-            headers: { "User-Agent": "com.dragon.read", "Content-Type": "application/json" },
-            body: body,
-            timeout: 10000
-        });
-        return !!response.ok;
-    } catch (e) {
-        return false;
-    }
-}
-
-function fqRegisterAndSaveDevice() {
-    var device = fqRegisterDevice();
-    fqAppAlertCheck(device);
-    fqPrivilegeAdd(device);
-    fqSaveGeneratedDevice(device);
-    fqClearCachedKey();
-    var keyInfo = fqRegisterKey(device);
-    fqSaveCachedKey(device, keyInfo);
-    return { device: device, key: keyInfo };
-}
-
-function fqAppPairs(device) {
-    return [
-        ["iid", device.install_id],
-        ["device_id", device.device_id],
-        ["ac", "wifi"],
-        ["channel", FQ_APP_CHANNEL],
-        ["aid", "1967"],
-        ["app_name", "novelapp"],
-        ["version_code", FQ_APP_VERSION_CODE],
-        ["version_name", FQ_APP_VERSION_NAME],
-        ["device_platform", "android"],
-        ["os", "android"],
-        ["ssmix", "a"],
-        ["os_version", "10"],
-        ["device_type", device.device_type],
-        ["device_brand", device.device_brand],
-        ["update_version_code", FQ_APP_VERSION_CODE],
-        ["manifest_version_code", FQ_APP_VERSION_CODE],
-        ["pv_player", FQ_APP_VERSION_CODE]
-    ];
-}
-
-// Template reader/full của app: không iid, version_code 66.9. Nội dung trả về đã gồm sẵn
-// thẻ đoạn <p idx="…"> nên fqParseChapterHtml xử lý trực tiếp được.
-function fqContentQuery(device, itemId) {
-    return fqBuildQuery([
-        ["aid", "1967"],
-        ["app_name", "novelapp"],
-        ["channel", "0"],
-        ["device_platform", "android"],
-        ["device_id", device.device_id],
-        ["device_type", "Honor10"],
-        ["item_id", itemId],
-        ["os_version", "0"],
-        ["version_code", "66.9"]
-    ]);
-}
-
-function fqApiFetchJson(url, userAgent) {
-    var headers = fqSignHeaders(url);
+function fqApiFetchJson(url, userAgent, device) {
+    var headers = fqSignHeaders(url, device || null, Date.now());
     headers = fqMergeHeaders(headers, { "User-Agent": userAgent || "com.dragon.read" });
     var response = fetch(url, { headers: headers, timeout: 30000 });
     if (!response.ok) throw fqError("HTTP", "Fanqie HTTP " + response.status);
@@ -501,7 +120,7 @@ function fqFetchBookmallTab(device, tabType, offset, sessionId, tabIndex) {
         ["ClickedContent", ""], ["ac", "wifi"], ["after_genre_preference_popup", "0"], ["aid", "1967"],
         ["app_dark_mode", "0"], ["app_mini_window", "0"], ["app_name", "novelapp"], ["auth_aweme", "false"],
         ["auth_backward", "true"], ["battery_pct", "10"], ["book_id", "0"], ["bottom_tab_type", "0"],
-        ["channel", FQ_APP_CHANNEL], ["charging", "0"], ["classic_tab_style", "v3"], ["client_req_type", "1"],
+        ["channel", FQ_CHANNEL], ["charging", "0"], ["classic_tab_style", "v3"], ["client_req_type", "1"],
         ["client_template", "0"], ["cold_start_is_double_gd", "false"], ["cold_start_session", "1"],
         ["cold_start_session_cnt_in_day", "2"], ["cold_start_session_cnt_in_life", "2"], ["compliance_status", "0"],
         ["current_name", ""], ["current_volume", "0"], ["device_brand", "Redmi"], ["device_id", device.device_id],
@@ -512,50 +131,31 @@ function fqFetchBookmallTab(device, tabType, offset, sessionId, tabIndex) {
         ["iid", device.install_id], ["is_android_pad_screen", "0"], ["is_power_save_mode", "0"],
         ["landing_bottom_tab_type", "0"], ["language", "zh"], ["last_search_query_from_rec", "false"],
         ["last_session_video_tab_type", "0"], ["last_tab_index", idx], ["last_tab_type", "0"],
-        ["lore_tab_style", "v5"], ["manifest_version_code", "72432"], ["migration_top_tab_enable", "false"],
+        ["lore_tab_style", "v5"], ["manifest_version_code", FQ_VERSION_CODE], ["migration_top_tab_enable", "false"],
         ["need_personal_recommend", "1"], ["network_type", "4"], ["normal_session_cnt_in_day", "6"],
         ["normal_session_cnt_in_life", "6"],
         ["offset", String(offset === undefined || offset === null || offset === "" ? "0" : offset)],
         ["os", "android"], ["os_api", "36"], ["os_version", "16"],
         ["pad_column_cover", "0"], ["pad_column_detail", "0"], ["page_entry_time", "0"],
-        ["player_so_load", "1"], ["pv_player", "72432"], ["req_rank_algo", "101"], ["req_rank_category_id", "0"],
+        ["player_so_load", "1"], ["pv_player", FQ_VERSION_CODE], ["req_rank_algo", "101"], ["req_rank_category_id", "0"],
         ["resolution", "1280*2620"], ["rom_version", "miui_V816_OS3.0.9.0.WOLCNXM"], ["screen_brightness", "36"],
         ["screen_width_px", "1281"], ["ssmix", "a"], ["sys_dark_mode", "0"], ["sys_mini_window", "1"],
         ["tab_index", idx], ["tab_type", String(tabType || "2")], ["top_tab_extra", ""],
         ["unlimited_short_series_change_type", "0"], ["unlimited_short_series_next_offset", "0"],
-        ["update_version_code", "72432"], ["version_code", "72432"], ["version_name", "7.2.4.32"],
+        ["update_version_code", FQ_VERSION_CODE], ["version_code", FQ_VERSION_CODE], ["version_name", FQ_VERSION_NAME],
         ["video_tab_cold_start", "0"], ["video_type_preferences_str", "[]"]
     ];
     if (sessionId) pairs.push(["session_id", String(sessionId)]);
     var url = FQ_API_BASE + "/reading/bookapi/bookmall/tab/v?" + fqBuildQuery(pairs);
-    var json = fqApiFetchJson(url, "com.dragon.read");
+    var json = fqApiFetchJson(url, "com.dragon.read", device);
     if (!json.data) throw fqError("API", "API gợi ý Fanqie không trả về data.");
     return json.data;
 }
 
-function fqFetchChapterData(device, itemId) {
-    var url = FQ_READING_BASE + "/reading/reader/full/v?" + fqContentQuery(device, itemId);
-    var headers = fqSignHeaders(url);
-    headers = fqMergeHeaders(headers, { "User-Agent": "com.dragon.read" });
-    var response = fetch(url, { headers: headers, timeout: 30000 });
-    if (!response.ok) throw fqError("HTTP", "chapter HTTP " + response.status);
-    var text = response.text();
-    if (!text) {
-        throw fqError("DEVICE_INVALID", "Device hiện tại không đọc được nội dung (có thể đã bị thu hồi).");
-    }
-    var json = fqParseJson(text);
-    if (!json) throw fqError("API", "Phản hồi chapter không phải JSON.");
-    if (json.code !== 0) {
-        throw fqError("API", "Fanqie báo lỗi: " + (json.message || json.code));
-    }
-    var data = json.data;
-    if (!data || !data.content) {
-        throw fqError("DEVICE_INVALID", "Device hiện tại không đọc được nội dung (có thể đã bị thu hồi).");
-    }
-    return data;
-}
-
 function fqDecryptChapterData(data, key) {
+    if (data.crypt_status !== undefined && String(data.crypt_status) !== "0") {
+        return String(data.content || "");
+    }
     var encrypted = fqB64Decode(data.content);
     if (encrypted.length < 17) throw fqError("DECRYPT", "Nội dung chapter quá ngắn.");
     var plain = fqAesDecrypt(key, encrypted.subarray(0, 16), encrypted.subarray(16));
@@ -584,7 +184,7 @@ function fqExtractBookId(url) {
 function fqFetchParagraphCommentCounts(device, itemId, itemVersion) {
     try {
         var deviceId = device && device.device_id ? String(device.device_id) : "";
-        var query = "aid=1967&device_id=" + encodeURIComponent(deviceId) + "&version_code=" + FQ_APP_VERSION_CODE + "&device_platform=android&version_name=" + FQ_APP_VERSION_NAME;
+        var query = "aid=1967&device_id=" + encodeURIComponent(deviceId) + "&version_code=" + FQ_VERSION_CODE + "&device_platform=android&version_name=" + FQ_VERSION_NAME;
         var url = "https://api5-normal-sinfonlineb.fqnovel.com/novel/commentapi/idea/list/" + encodeURIComponent(String(itemId)) + "/v1/?" + query;
         var body = {
             "comment_source": 3,
@@ -594,7 +194,7 @@ function fqFetchParagraphCommentCounts(device, itemId, itemVersion) {
             "server_channel": 7
         };
         var serialized = JSON.stringify(body);
-        var headers = fqSignHeaders(url, serialized);
+        var headers = fqSignHeaders(url, device, Date.now());
         headers["User-Agent"] = "com.dragon.read";
         headers["Content-Type"] = "application/json; charset=utf-8";
 
@@ -747,48 +347,20 @@ function fqParseChapterHtml(raw, title, bookId, itemId, itemVersion, countMap, d
     };
 }
 
-function fqFetchAndDecryptChapter(device, itemId) {
-    var keyInfo = fqGetKey(device);
-    var data;
-    try {
-        data = fqFetchChapterData(device, itemId);
-    } catch (e) {
-        if (e && e.code === "DEVICE_INVALID") {
-            fqClearCachedKey();
-            keyInfo = fqRegisterKey(device);
-            fqSaveCachedKey(device, keyInfo);
-            data = fqFetchChapterData(device, itemId);
-        } else {
-            throw e;
-        }
-    }
-    if (data.key_version && String(data.key_version) !== String(keyInfo.keyver)) {
-        keyInfo = fqRegisterKey(device);
-        fqSaveCachedKey(device, keyInfo);
-        data = fqFetchChapterData(device, itemId);
-    }
-    var plain;
-    try {
-        plain = fqDecryptChapterData(data, keyInfo.key);
-    } catch (e) {
-        keyInfo = fqRegisterKey(device);
-        fqSaveCachedKey(device, keyInfo);
-        data = fqFetchChapterData(device, itemId);
-        plain = fqDecryptChapterData(data, keyInfo.key);
-    }
-    return { device: device, data: data, plain: plain };
-}
-
 function fqGetChapter(device, itemId, url) {
+    var bookId = fqExtractBookId(url) || fqResolveBookId(itemId);
+    if (!bookId) {
+        throw fqError("API", "Không xác định được book_id của chương (trang web không trả bookId).");
+    }
     var result;
     try {
-        result = fqFetchAndDecryptChapter(device, itemId);
+        result = fqFetchAndDecryptChapter(device, itemId, bookId);
     } catch (e) {
         if (!(e && e.code === "DEVICE_INVALID")) throw e;
         // Device bị server từ chối cấp nội dung: tự đổi device mới đúng một lần rồi thử lại.
         var fresh = fqRegisterAndSaveDevice();
         try {
-            result = fqFetchAndDecryptChapter(fresh.device, itemId);
+            result = fqFetchAndDecryptChapter(fresh.device, itemId, bookId);
         } catch (e2) {
             if (e2 && e2.code === "DEVICE_INVALID") {
                 throw fqError("DEVICE_INVALID", "Device mới vẫn không đọc được nội dung (có thể đã bị thu hồi hoặc máy chủ từ chối).");
@@ -802,7 +374,7 @@ function fqGetChapter(device, itemId, url) {
     device = result.device;
 
     var novelData = data.novel_data || {};
-    var bookId = String(novelData.book_id || fqExtractBookId(url) || "");
+    bookId = String(novelData.book_id || bookId || "");
     var itemVersion = String(novelData.version !== undefined ? novelData.version : (data.item_version !== undefined ? data.item_version : ""));
     var deviceId = device && device.device_id ? String(device.device_id) : "";
 
@@ -812,6 +384,346 @@ function fqGetChapter(device, itemId, url) {
     }
 
     return fqParseChapterHtml(plain, data.title, bookId, itemId, itemVersion, countResult.data, deviceId);
+}
+
+// ---------------------------------------------------------------------------
+// Luồng app (template app 7.3.7.33): device JSON trần + registerkey +
+// batch_full trên api5-normal-sinfonlinec, ký bằng bộ bốn header.
+// Device và chữ ký này dùng chung cho mọi luồng (đọc chương, bookmall, comment):
+// đã kiểm chứng live cả ba endpoint đều chấp nhận bộ chữ ký này.
+// ---------------------------------------------------------------------------
+
+var FQ_HOST = "https://api5-normal-sinfonlinec.fqnovel.com";
+var FQ_VERSION_CODE = "73733";
+var FQ_VERSION_NAME = "7.3.7.33";
+var FQ_DEVICE_TYPE = "P30";
+var FQ_DEVICE_BRAND = "HUAWEI";
+var FQ_CHANNEL = "43536163a";
+var FQ_DEVICE_STORE = "fqweb_device";
+var FQ_KEY_STORE = "fqweb_key";
+var FQ_UA_REGISTER = "com.dragon.read/73733 (Linux; U; Android 12; zh_CN; P30; Build/S643.217451.03386707;tt-ok/3.12.13.4-tiktok)";
+var FQ_UA_READ = "com.dragon.read.oversea.gp/73733 (Linux; U; Android 12; zh_CN; P30; Build/S643.217451.03386707;tt-ok/3.12.13.4-tiktok)";
+
+// Chỉ id và bộ ba định danh máy là khác nhau giữa các lần đăng ký; phần profile
+// còn lại là hằng cố định nên dựng lại từ hằng số khi load, không cần lưu trữ.
+function fqLoadDevice() {
+    var data = fqParseJson(fqStorageGet(FQ_DEVICE_STORE));
+    if (!data) return null;
+    if (!fqIsNumericId(data.device_id) || !fqIsNumericId(data.install_id)) {
+        fqStorageRemove(FQ_DEVICE_STORE);
+        return null;
+    }
+    return {
+        device_id: String(data.device_id),
+        install_id: String(data.install_id),
+        device_type: FQ_DEVICE_TYPE,
+        device_brand: FQ_DEVICE_BRAND,
+        os_version: "12",
+        os_api: "31",
+        version_code: FQ_VERSION_CODE,
+        version_name: FQ_VERSION_NAME,
+        channel: FQ_CHANNEL,
+        cdid: data.cdid || "",
+        openudid: data.openudid || "",
+        clientudid: data.clientudid || "",
+        source: "registered"
+    };
+}
+
+function fqSaveDevice(device) {
+    fqStorageSet(FQ_DEVICE_STORE, JSON.stringify({
+        device_id: String(device.device_id),
+        install_id: String(device.install_id),
+        cdid: device.cdid || "",
+        openudid: device.openudid || "",
+        clientudid: device.clientudid || ""
+    }));
+}
+
+function fqLoadKey() {
+    var data = fqParseJson(fqStorageGet(FQ_KEY_STORE));
+    if (!data || !data.key || !data.device_id || !data.install_id) return null;
+    return data;
+}
+
+function fqSaveKey(device, keyInfo) {
+    fqStorageSet(FQ_KEY_STORE, JSON.stringify({
+        device_id: device.device_id,
+        install_id: device.install_id,
+        key: fqB64Encode(keyInfo.key),
+        keyver: keyInfo.keyver
+    }));
+}
+
+function fqClearKey() {
+    fqStorageRemove(FQ_KEY_STORE);
+}
+
+function fqRegisterDevice() {
+    var now = Date.now();
+    var cdid = fqUuid();
+    var openudid = fqRandomHex(16);
+    var clientudid = fqUuid();
+    var query = fqBuildQuery([
+        ["ac", "wifi"], ["channel", FQ_CHANNEL], ["aid", "1967"], ["app_name", "novelapp"],
+        ["version_code", FQ_VERSION_CODE], ["version_name", FQ_VERSION_NAME],
+        ["device_platform", "android"], ["ssmix", "a"], ["device_type", FQ_DEVICE_TYPE],
+        ["device_brand", FQ_DEVICE_BRAND], ["language", "zh"], ["os_api", "31"],
+        ["os_version", "12"], ["openudid", openudid], ["manifest_version_code", FQ_VERSION_CODE],
+        ["resolution", "1280*720"], ["dpi", "240"], ["update_version_code", FQ_VERSION_CODE],
+        ["_rticket", String(now)], ["cdid", cdid]
+    ]);
+    var body = JSON.stringify({
+        magic_tag: "ss_app_log",
+        header: {
+            display_name: "番茄小说",
+            update_version_code: 73733,
+            manifest_version_code: 73733,
+            aid: 1967,
+            channel: FQ_CHANNEL,
+            package: "com.dragon.read",
+            app_version: FQ_VERSION_NAME,
+            version_code: 73733,
+            sdk_version: "3.7.2.cn",
+            os: "Android",
+            os_version: "12",
+            os_api: 31,
+            device_model: FQ_DEVICE_TYPE,
+            device_brand: FQ_DEVICE_BRAND,
+            device_manufacturer: FQ_DEVICE_BRAND,
+            cpu_abi: "arm64-v8a",
+            density_dpi: 240,
+            resolution: "1280x720",
+            language: "zh",
+            timezone: 8,
+            access: "wifi",
+            not_request_sender: 0,
+            rom_version: "S643.217451.03386707",
+            cdid: cdid,
+            openudid: openudid,
+            clientudid: clientudid,
+            region: "CN",
+            tz_name: "Asia/Shanghai",
+            tz_offset: 28800,
+            sim_region: "cn",
+            req_id: fqUuid(),
+            apk_first_install_time: now - 86400000,
+            is_system_app: 0,
+            sdk_flavor: "china"
+        },
+        _gen_time: now
+    });
+    var response = fetch("https://log.snssdk.com/service/2/device_register/?" + query, {
+        method: "POST",
+        headers: {
+            "User-Agent": FQ_UA_REGISTER,
+            "Content-Type": "application/json; charset=utf-8",
+            "Accept-Encoding": "identity"
+        },
+        body: body,
+        timeout: 30000
+    });
+    if (!response.ok) throw fqError("HTTP", "device_register HTTP " + response.status);
+    var text = response.text();
+    var json = fqParseJson(text);
+    var deviceId = json ? (json.device_id_str || json.device_id) : null;
+    var installId = json ? (json.install_id_str || json.install_id) : null;
+    if (!deviceId || !installId) {
+        throw fqError("REGISTER", "device_register không trả về device_id/install_id: " + String(text).substring(0, 200));
+    }
+    return {
+        device_id: String(deviceId),
+        install_id: String(installId),
+        device_type: FQ_DEVICE_TYPE,
+        device_brand: FQ_DEVICE_BRAND,
+        os_version: "12",
+        os_api: "31",
+        version_code: FQ_VERSION_CODE,
+        version_name: FQ_VERSION_NAME,
+        channel: FQ_CHANNEL,
+        cdid: cdid,
+        openudid: openudid,
+        clientudid: clientudid,
+        source: "registered"
+    };
+}
+
+function fqResolveDevice() {
+    var saved = fqLoadDevice();
+    if (saved && saved.device_type === FQ_DEVICE_TYPE) return saved;
+    if (saved) fqStorageRemove(FQ_DEVICE_STORE);
+    return fqRegisterDevice();
+}
+
+function fqRegisterAndSaveDevice() {
+    var device = fqRegisterDevice();
+    fqSaveDevice(device);
+    fqClearKey();
+    var keyInfo = fqRegisterKey(device);
+    fqSaveKey(device, keyInfo);
+    return { device: device, key: keyInfo };
+}
+
+function fqCommonQuery(device, tsMs, extraPairs) {
+    var pairs = [
+        ["iid", device.install_id],
+        ["device_id", device.device_id],
+        ["ac", "wifi"],
+        ["channel", device.channel || FQ_CHANNEL],
+        ["aid", "1967"],
+        ["app_name", "novelapp"],
+        ["version_code", device.version_code || FQ_VERSION_CODE],
+        ["version_name", device.version_name || FQ_VERSION_NAME],
+        ["device_platform", "android"],
+        ["os", "android"],
+        ["ssmix", "a"],
+        ["device_type", device.device_type || FQ_DEVICE_TYPE],
+        ["device_brand", device.device_brand || FQ_DEVICE_BRAND],
+        ["language", "zh"],
+        ["os_api", device.os_api || "31"],
+        ["os_version", device.os_version || "12"],
+        ["manifest_version_code", device.version_code || FQ_VERSION_CODE],
+        ["resolution", "1280*720"],
+        ["dpi", "240"],
+        ["update_version_code", device.version_code || FQ_VERSION_CODE],
+        ["_rticket", String(tsMs)],
+        ["host_abi", "arm64-v8a"],
+        ["cdid", device.cdid || ""],
+        ["openudid", device.openudid || ""]
+    ];
+    if (extraPairs) pairs = pairs.concat(extraPairs);
+    return fqBuildQuery(pairs);
+}
+
+function fqAppHeaders(url, device, tsMs) {
+    var headers = {
+        "User-Agent": FQ_UA_READ,
+        "Accept": "application/json; charset=utf-8,application/x-protobuf",
+        "Accept-Encoding": "identity",
+        "sdk-version": "2",
+        "passport-sdk-version": "50564",
+        "lc": "101",
+        "x-tt-store-region": "cn-zj",
+        "x-tt-store-region-src": "did",
+        "x-vc-bdturing-sdk-version": "3.7.2.cn",
+        "x-xs-from-web": "0",
+        "x-reading-request": String(tsMs) + "-" + fqRandomHex(8),
+        "Cookie": "store-region=cn-zj; store-region-src=did; install_id=" + device.install_id
+    };
+    return fqMergeHeaders(headers, fqSignHeaders(url, device, tsMs));
+}
+
+function fqRegisterKey(device) {
+    var tsMs = Date.now();
+    var url = FQ_HOST + "/reading/crypt/registerkey?" + fqCommonQuery(device, tsMs, null);
+    var iv = fqUtf8Encode(fqRandomHex(16));
+    var plain16 = fqConcat(fqDeviceIdBytesLE(device.device_id), new Uint8Array(8));
+    var encrypted = fqAesEncrypt(FQ_SHARED_KEY, iv, plain16);
+    var body = JSON.stringify({ content: fqB64Encode(fqConcat(iv, encrypted)), keyver: 1 });
+    var headers = fqAppHeaders(url, device, tsMs);
+    headers["Content-Type"] = "application/json";
+    var response = fetch(url, { method: "POST", headers: headers, body: body, timeout: 30000 });
+    if (!response.ok) throw fqError("HTTP", "registerkey HTTP " + response.status);
+    var text = response.text();
+    var json = fqParseJson(text);
+    if (!json || !json.data || !json.data.key) {
+        throw fqError("KEY", "registerkey không trả về key: " + String(text).substring(0, 200));
+    }
+    var buf = fqB64Decode(json.data.key);
+    if (buf.length < 17) throw fqError("KEY", "registerkey trả về key không hợp lệ.");
+    var key = fqAesDecrypt(FQ_SHARED_KEY, buf.subarray(0, 16), buf.subarray(16));
+    return { key: key, keyver: String(json.data.keyver || "") };
+}
+
+function fqGetKey(device) {
+    var cached = fqLoadKey();
+    if (cached && cached.device_id === device.device_id && cached.install_id === device.install_id) {
+        try {
+            return { key: fqB64Decode(cached.key), keyver: cached.keyver || "" };
+        } catch (e) {
+            fqClearKey();
+        }
+    }
+    var keyInfo = fqRegisterKey(device);
+    fqSaveKey(device, keyInfo);
+    return keyInfo;
+}
+
+function fqFetchChapterData(device, itemId, bookId) {
+    var tsMs = Date.now();
+    var query = fqCommonQuery(device, tsMs, [
+        ["item_ids", String(itemId)],
+        ["key_register_ts", "0"],
+        ["book_id", String(bookId || "0")],
+        ["req_type", "1"]
+    ]);
+    var url = FQ_HOST + "/reading/reader/batch_full/v?" + query;
+    var response = fetch(url, { headers: fqAppHeaders(url, device, tsMs), timeout: 30000 });
+    if (!response.ok) throw fqError("HTTP", "chapter HTTP " + response.status);
+    var text = response.text();
+    if (!text) {
+        throw fqError("DEVICE_INVALID", "Device hiện tại không đọc được nội dung (có thể đã bị thu hồi).");
+    }
+    var json = fqParseJson(text);
+    if (!json) throw fqError("API", "Phản hồi chapter không phải JSON.");
+    if (json.code !== 0) {
+        throw fqError("DEVICE_INVALID", "Fanqie báo lỗi: " + (json.message || json.code) + " (code=" + json.code + ")");
+    }
+    var item = json.data ? json.data[String(itemId)] : null;
+    if (!item || !item.content || item.content === "Invalid") {
+        throw fqError("DEVICE_INVALID", "Device hiện tại không đọc được nội dung (có thể đã bị thu hồi).");
+    }
+    return item;
+}
+
+function fqFetchAndDecryptChapter(device, itemId, bookId) {
+    var keyInfo = fqGetKey(device);
+    var data;
+    try {
+        data = fqFetchChapterData(device, itemId, bookId);
+    } catch (e) {
+        if (e && e.code === "DEVICE_INVALID") {
+            fqClearKey();
+            keyInfo = fqRegisterKey(device);
+            fqSaveKey(device, keyInfo);
+            data = fqFetchChapterData(device, itemId, bookId);
+        } else {
+            throw e;
+        }
+    }
+    if (data.key_version && String(data.key_version) !== String(keyInfo.keyver)) {
+        keyInfo = fqRegisterKey(device);
+        fqSaveKey(device, keyInfo);
+        data = fqFetchChapterData(device, itemId, bookId);
+    }
+    var plain;
+    try {
+        plain = fqDecryptChapterData(data, keyInfo.key);
+    } catch (e) {
+        keyInfo = fqRegisterKey(device);
+        fqSaveKey(device, keyInfo);
+        data = fqFetchChapterData(device, itemId, bookId);
+        plain = fqDecryptChapterData(data, keyInfo.key);
+    }
+    return { device: device, data: data, plain: plain };
+}
+
+// batch_full bắt buộc book_id thật (book_id=0 bị trả code 101021), nên suy ra từ
+// trang web /reader/{item_id}: state chứa chapterData.bookId của chương đó.
+function fqResolveBookId(itemId) {
+    try {
+        var response = fetch("https://fanqienovel.com/reader/" + encodeURIComponent(String(itemId)), {
+            headers: { "user-agent": UserAgent.chrome() },
+            timeout: 30000
+        });
+        if (!response.ok) return "";
+        var text = response.text() || "";
+        var match = text.match(/"chapterData"\s*:\s*\{[\s\S]*?"bookId"\s*:\s*"?(\d+)"/);
+        if (!match) match = text.match(/"bookId"\s*:\s*"?(\d+)"/);
+        return match ? match[1] : "";
+    } catch (e) {
+        return "";
+    }
 }
 
 function fqExtractItemId(url) {

@@ -14,12 +14,17 @@ function fqCatalogWalk(node, visit, depth) {
 }
 
 function fqComicRequest(device, path, extra) {
-    var pairs = fqAppPairs(device).concat([["is_android_pad_screen", "0"]]);
+    var pairs = [];
     var key;
     for (key in extra || {}) pairs.push([key, extra[key]]);
-    var url = FQ_API_BASE + path + "?" + fqBuildQuery(pairs);
-    var json = fqApiFetchJson(url, "com.dragon.read");
-    if (!json.data) throw fqError("API", "API manga không trả dữ liệu hợp lệ.");
+    var tsMs = Date.now();
+    var url = FQ_HOST + path + "?" + fqBuildQuery(pairs) + "&" + fqCommonQuery(device, tsMs, null);
+    var response = fetch(url, { headers: fqAppHeaders(url, device, tsMs), timeout: 30000 });
+    if (!response.ok) throw fqError("HTTP", "Fanqie HTTP " + response.status);
+    var json = fqParseJson(response.text());
+    if (!json || json.code !== 0 || !json.data) {
+        throw fqError("API", "Fanqie báo lỗi: " + ((json && json.message) || "API manga không trả dữ liệu hợp lệ."));
+    }
     return json.data;
 }
 

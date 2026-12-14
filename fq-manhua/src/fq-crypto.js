@@ -146,38 +146,6 @@ function fqUuid() {
     return h.substring(0, 8) + "-" + h.substring(8, 12) + "-" + h.substring(12, 16) + "-" + h.substring(16, 20) + "-" + h.substring(20);
 }
 
-function fqCrc32(data) {
-    var bytes = fqToBytes(data);
-    var c = 0xffffffff;
-    var i;
-    var k;
-    for (i = 0; i < bytes.length; i++) {
-        c ^= bytes[i];
-        for (k = 0; k < 8; k++) c = (c >>> 1) ^ ((c & 1) ? 0xedb88320 : 0);
-    }
-    return (c ^ 0xffffffff) >>> 0;
-}
-
-// Valid gzip stream with stored (uncompressed) deflate blocks.
-function fqGzipStore(data) {
-    var bytes = fqToBytes(data);
-    var out = [0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0, 0x03];
-    var off = 0;
-    do {
-        var len = Math.min(65535, bytes.length - off);
-        var final = off + len >= bytes.length ? 1 : 0;
-        out.push(final, len & 255, (len >>> 8) & 255, (~len) & 255, ((~len) >>> 8) & 255);
-        var i;
-        for (i = 0; i < len; i++) out.push(bytes[off + i]);
-        off += len;
-    } while (off < bytes.length);
-    var crc = fqCrc32(bytes);
-    var size = bytes.length;
-    out.push(crc & 255, (crc >>> 8) & 255, (crc >>> 16) & 255, (crc >>> 24) & 255);
-    out.push(size & 255, (size >>> 8) & 255, (size >>> 16) & 255, (size >>> 24) & 255);
-    return new Uint8Array(out);
-}
-
 function fqGunzip(data) {
     var bytes = fqToBytes(data);
     if (bytes.length < 18 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
@@ -514,43 +482,18 @@ function fqQueryParam(query, key) {
     return match ? match[1] : "";
 }
 
-function fqSha512Bytes(data) {
-    return fqWordArrayToBytes(CryptoJS.SHA512(fqBytesToWordArray(data)));
+// Ladon (template 7.3.7.33): plaintext dùng aid 3019, khóa vẫn theo aid 1967.
+// Đã kiểm chứng live: chữ ký cũ (aid 1967 trong plaintext, không Helios) bị
+// reader/* trả 200 rỗng (full/v) hoặc code 110 (batch_full/v).
+function fqLadon(ts) {
+    var random = fqRandomBytes(4);
+    var plain = fqUtf8Encode(String(ts) + "-1611921764-3019");
+    var key = fqUtf8Encode(fqHexEncode(fqMd5(fqConcat(random, fqUtf8Encode("1967")))));
+    var enc = fqSpeckEncrypt(key, plain);
+    return fqB64Encode(fqConcat(random, enc));
 }
 
-function fqArgus(query, stubHex, ts) {
-    var deviceId = fqQueryParam(query, "device_id");
-    var versionName = fqQueryParam(query, "version_name") || "";
-    var bodyHash = fqSm3(stubHex ? fqHexDecode(stubHex) : new Uint8Array(16));
-    var queryHash = fqSm3(fqUtf8Encode(query || ""));
-    var randomBytes = fqRandomBytes(4);
-    var randomInt = (randomBytes[0] | (randomBytes[1] << 8) | (randomBytes[2] << 16) | (randomBytes[3] << 24)) >>> 0;
-    var pb = new FqPbWriter();
-    pb.number(1, 0x20200929 * 2);
-    pb.number(2, 2);
-    pb.number(3, randomInt);
-    pb.string(4, "1967");
-    pb.string(5, deviceId);
-    pb.string(6, "1611921764");
-    pb.string(7, versionName);
-    pb.string(8, "v04.04.05-ov-android");
-    pb.number(9, 134744640);
-    pb.bytes(10, new Uint8Array(8));
-    pb.number(11, 0);
-    pb.number(12, ts * 2);
-    pb.bytes(13, bodyHash.subarray(0, 6));
-    pb.bytes(14, queryHash.subarray(0, 6));
-    pb.message(15, function (s) {
-        s.number(1, 1).number(2, 1).number(3, 1).number(7, 3348294860);
-    });
-    pb.string(16, "");
-    pb.string(20, "none");
-    pb.number(21, 738);
-    pb.message(23, function (s) {
-        s.string(1, "NX551J").number(2, 8196).number(4, 2162219008);
-    });
-    pb.number(25, 2);
-    var raw = pb.out();
+function fqArgusEncryptPb(raw) {
     var padded = fqPkcs7Pad(raw, 16);
     var signHash = fqSm3(fqConcat(FQ_SIGN_KEY, new Uint8Array([0xf2, 0x81]), new Uint8Array([0x61, 0x6f]), FQ_SIGN_KEY));
     var keys = fqSimonKeySchedule(signHash);
@@ -570,40 +513,51 @@ function fqArgus(query, stubHex, ts) {
     var ct = fqAesEncrypt(fqMd5(FQ_SIGN_KEY.subarray(0, 16)), fqMd5(FQ_SIGN_KEY.subarray(16, 32)), payload);
     return fqB64Encode(fqConcat(new Uint8Array([0xf2, 0x81]), ct));
 }
-
-function fqLadon(ts) {
-    var random = fqRandomBytes(4);
-    var plain = fqUtf8Encode(String(ts) + "-1611921764-1967");
-    var key = fqUtf8Encode(fqHexEncode(fqMd5(fqConcat(random, fqUtf8Encode("1967")))));
-    var enc = fqSpeckEncrypt(key, plain);
-    return fqB64Encode(fqConcat(random, enc));
+// Argus (template 7.3.7.33): protobuf rút gọn — field 20=738, field 23 chứa
+// device_type/os_version/"googleplay". Không có field 15/16/21/25 như bản cũ.
+function fqArgus(query, ts, device) {
+    var deviceId = device && device.device_id ? String(device.device_id) : fqQueryParam(query, "device_id");
+    var versionName = device && device.version_name ? String(device.version_name) : "7.3.7.33";
+    var deviceType = device && device.device_type ? String(device.device_type) : "P30";
+    var osVersion = device && device.os_version ? String(device.os_version) : "12";
+    // Luồng reading không gửi X-SS-STUB nên body-hash lấy từ 16 byte 0.
+    var bodyHash = fqSm3(new Uint8Array(16)).subarray(0, 6);
+    var queryHash = fqSm3(fqUtf8Encode(query || "")).subarray(0, 6);
+    var rb = fqRandomBytes(4);
+    var randVal = (((rb[0] << 24) | (rb[1] << 16) | (rb[2] << 8) | rb[3]) & 0x7fffffff) >>> 0;
+    var pb = new FqPbWriter();
+    pb.number(1, 0x20200929 * 2);
+    pb.number(2, 2);
+    pb.number(3, randVal);
+    pb.string(4, "1967");
+    pb.string(5, deviceId);
+    pb.string(6, "1611921764");
+    pb.string(7, versionName);
+    pb.string(8, "v04.04.05-ov-android");
+    pb.number(9, 134744640);
+    pb.bytes(10, new Uint8Array(8));
+    pb.number(11, 0);
+    pb.number(12, ts * 2);
+    pb.bytes(13, bodyHash);
+    pb.bytes(14, queryHash);
+    pb.number(20, 738);
+    pb.message(23, function (s) {
+        s.string(1, deviceType).string(2, osVersion).string(3, "googleplay").number(4, 0x48000000);
+    });
+    return fqArgusEncryptPb(pb.out());
 }
 
-function fqSignHeaders(url, body) {
+// Bộ bốn header chữ ký cho mọi request app: Khronos/Ladon/Helios/Argus (+ ticket).
+// Helios dùng cùng thuật toán Ladon với random độc lập.
+function fqSignHeaders(url, device, tsMs) {
     var q = url.indexOf("?") >= 0 ? url.substring(url.indexOf("?") + 1) : "";
-    var bodyBytes = null;
-    if (body !== null && body !== undefined) bodyBytes = typeof body === "string" ? fqUtf8Encode(body) : fqToBytes(body);
-    var stub = bodyBytes ? fqMd5Hex(bodyBytes) : "";
-    var now = Date.now();
+    var now = tsMs || Date.now();
     var ts = Math.floor(now / 1000);
-    var headers = {
-        "x-argus": fqArgus(q, stub, ts),
-        "x-ladon": fqLadon(ts),
-        "x-khronos": String(ts),
-        "x-ss-req-ticket": String(now)
+    return {
+        "X-Khronos": String(ts),
+        "X-Ladon": fqLadon(ts),
+        "X-Helios": fqLadon(ts),
+        "X-Argus": fqArgus(q, ts, device),
+        "X-Ss-Req-Ticket": String(now)
     };
-    if (bodyBytes) headers["X-SS-STUB"] = stub;
-    return headers;
-}
-
-function fqEncryptTT(data) {
-    var random = fqRandomBytes(32);
-    var h1 = fqSha512Bytes(random);
-    var h2 = fqSha512Bytes(fqConcat(h1, FQ_FIXED_STRING));
-    var key = h2.subarray(0, 16);
-    var iv = h2.subarray(16, 32);
-    var compressed = fqGzipStore(data);
-    var hashed = fqConcat(fqSha512Bytes(compressed), compressed);
-    var encrypted = fqAesEncrypt(key, iv, hashed);
-    return fqConcat(new Uint8Array([0x74, 0x63, 0x05, 0x10, 0x00, 0x00]), random, encrypted);
 }

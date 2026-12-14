@@ -2,7 +2,7 @@
   "metadata": {
     "name": "Fanqie Novel",
     "author": "Chanhnh",
-    "version": 4,
+    "version": 5,
     "source": "https://fanqienovel.com",
     "regexp": "fanqienovel.com/page/(\\d+)|fanqienovel.com/info(.*?)|.*?changdunovel\\.com/wap/share-v2\\.html.*?[?&]book_id=(\\d+).*",
     "description": "Nội dung chương và gợi ý trang chủ lấy trực tiếp từ API app Fanqie.\nThiết bị được đăng ký và tự đổi mới khi cần, không cần thao tác thủ công.",

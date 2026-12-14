@@ -3,60 +3,21 @@ load('crypto.js');
 load('fq-crypto.js');
 load('fq-api.js');
 
-function fqTocChapterUrl(itemId) {
-    return fqWebBase() + "/reader/" + String(itemId);
-}
-
-function fqTocFromPage(page, bookId) {
-    var groups = page && page.chapterListWithVolume ? page.chapterListWithVolume : [];
-    var out = [];
-    var addSections = groups.length > 1;
-    var i;
-    var j;
-    for (i = 0; i < groups.length; i++) {
-        var group = groups[i] || [];
-        var volume = "";
-        if (group.length && group[0].volume_name) volume = String(group[0].volume_name);
-        if (addSections && volume) {
-            out.push({
-                name: volume,
-                url: fqWebBase() + "/page/" + String(bookId),
-                type: "section"
-            });
-        }
-        for (j = 0; j < group.length; j++) {
-            var chapter = group[j] || {};
-            var itemId = String(chapter.itemId || "");
-            if (!itemId) continue;
-            var needPay = parseInt(chapter.needPay, 10);
-            out.push({
-                name: String(chapter.title || ""),
-                url: fqTocChapterUrl(itemId),
-                description: volume,
-                lock: false,
-                pay: needPay > 0,
-                host: fqWebBase()
-            });
-        }
-    }
-    return out;
+function fqTocChapterUrl(itemId, bookId) {
+    return fqWebBase() + "/reader/" + String(itemId) + "?book_id=" + String(bookId);
 }
 
 function fqTocFromApi(list, bookId) {
+    // Quyển đầu là mặc định thì coi như sách không phân quyển.
+    var firstVolume = "";
+    var k;
+    for (k = 0; k < list.length; k++) {
+        if (list[k] && list[k].volume_name) { firstVolume = String(list[k].volume_name); break; }
+    }
+    var addSections = firstVolume !== "" && firstVolume !== "第一卷：默认";
     var out = [];
     var lastVolume = null;
-    var volumes = {};
-    var volumeCount = 0;
     var i;
-    for (i = 0; i < list.length; i++) {
-        var chapter = list[i] || {};
-        var volume = String(chapter.volume_name || "");
-        if (volume && !volumes[volume]) {
-            volumes[volume] = true;
-            volumeCount++;
-        }
-    }
-    var addSections = volumeCount > 1;
     for (i = 0; i < list.length; i++) {
         var chapter = list[i] || {};
         var itemId = String(chapter.item_id || "");
@@ -70,31 +31,13 @@ function fqTocFromApi(list, bookId) {
             });
             lastVolume = volume;
         }
+        var descParts = [];
+        if (chapter.chapter_word_number) descParts.push(String(chapter.chapter_word_number) + " từ");
+        if (chapter.first_pass_time) descParts.push(fqFormatDate(chapter.first_pass_time));
         out.push({
             name: String(chapter.title || ""),
-            url: fqTocChapterUrl(itemId),
-            description: volume,
-            lock: false,
-            pay: false,
-            host: fqWebBase()
-        });
-    }
-    return out;
-}
-
-function fqTocFromHtml(doc, bookId) {
-    var out = [];
-    var links = doc.select(".page-directory-content a.chapter-item-title");
-    var i;
-    for (i = 0; i < links.size(); i++) {
-        var el = links.get(i);
-        var href = String(el.attr("href") || "");
-        var match = href.match(/\/reader\/(\d+)/);
-        if (!match) continue;
-        out.push({
-            name: String(el.text() || ""),
-            url: fqTocChapterUrl(match[1]),
-            description: "",
+            url: fqTocChapterUrl(itemId, bookId),
+            description: descParts.join(" • "),
             lock: false,
             pay: false,
             host: fqWebBase()
@@ -104,35 +47,14 @@ function fqTocFromHtml(doc, bookId) {
 }
 
 function execute(url) {
-    var bookId = fqComicBookId(url);
-    if (!bookId) return Response.error("Không tìm thấy book_id trong liên kết Fanqie.");
-
-    var apiError = "";
     try {
+        var bookId = fqComicBookId(url);
+        if (!bookId) return Response.error("Không tìm thấy book_id trong liên kết Fanqie.");
         var list = fqBookDirectory(fqResolveDevice(), bookId);
-        var apiChapters = fqTocFromApi(list, bookId);
-        if (apiChapters.length) return Response.success(apiChapters);
-        apiError = "Fanqie không trả về danh sách chương.";
+        var chapters = fqTocFromApi(list, bookId);
+        if (!chapters.length) return Response.error("Fanqie không trả về danh sách chương.");
+        return Response.success(chapters);
     } catch (e) {
-        apiError = fqErrorMessage(e);
+        return Response.error(fqErrorMessage(e));
     }
-
-    try {
-        var pageUrl = fqWebBase() + "/page/" + bookId;
-        var response = fetch(pageUrl, {
-            headers: { "User-Agent": UserAgent.chrome() },
-            timeout: 10000
-        });
-        if (response.ok) {
-            var state = fqParsePageState(response.text());
-            var page = state && state.page ? state.page : null;
-            var chapters = page ? fqTocFromPage(page, bookId) : [];
-            if (!chapters.length) chapters = fqTocFromHtml(response.html(), bookId);
-            if (chapters.length) return Response.success(chapters);
-        }
-    } catch (e) {
-        // Preserve the API error when the optional web fallback also fails.
-    }
-
-    return Response.error(apiError);
 }
